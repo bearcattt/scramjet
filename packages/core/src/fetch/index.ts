@@ -109,7 +109,7 @@ export type FetchHandlerInit = {
 
 	sendSetCookie: (
 		cookies: CookieSyncEntry[],
-		options?: CookieSyncOptions
+		options?: CookieSyncOptions,
 	) => Promise<void>;
 	fetchDataUrl(dataUrl: string): Promise<BareResponse>;
 	fetchBlobUrl(blobUrl: string): Promise<BareResponse>;
@@ -131,7 +131,7 @@ export class ScramjetFetchHandler extends EventTarget {
 	public fetchBlobUrl: (blobUrl: string) => Promise<Response>;
 	public sendSetCookie: (
 		cookies: CookieSyncEntry[],
-		options?: CookieSyncOptions
+		options?: CookieSyncOptions,
 	) => Promise<void>;
 
 	constructor(init: FetchHandlerInit) {
@@ -154,7 +154,7 @@ export class ScramjetFetchHandler extends EventTarget {
 	}
 
 	async handleFetch(
-		request: ScramjetFetchRequest
+		request: ScramjetFetchRequest,
 	): Promise<ScramjetFetchResponse> {
 		return doHandleFetch(this, request);
 	}

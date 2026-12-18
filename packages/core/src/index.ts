@@ -28,7 +28,7 @@ export const defaultConfig: ScramjetConfig = {
 		rewritefn: "$scramjet$rewrite",
 		metafn: "$scramjet$meta",
 		pushsourcemapfn: "$scramjet$pushsourcemap",
-	entryfn: "$scramjet$entry",
+		entryfn: "$scramjet$entry",
 		registerrealmfn: "$scramjet$registerrealm",
 		standinfn: "$scramjet$standin",
 		trysetfn: "$scramjet$tryset",

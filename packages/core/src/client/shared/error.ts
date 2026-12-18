@@ -76,7 +76,7 @@ export default function (client: ScramjetClient, _self: Self) {
 					// unrewriteUrl would only earn an "unexpected url".
 					const unrewritten = String_startsWith(
 						shown,
-						client.context.prefix.href
+						client.context.prefix.href,
 					)
 						? unrewriteUrl(shown, client.context)
 						: shown;

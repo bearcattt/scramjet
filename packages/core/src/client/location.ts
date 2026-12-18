@@ -84,7 +84,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 							},
 							{
 								url: client.url.href,
-							}
+							},
 						);
 
 						return;
@@ -125,7 +125,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 					},
 					{
 						url: client.url.href,
-					}
+					},
 				);
 			},
 		});
@@ -150,7 +150,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 					},
 					{
 						url: client.url.href,
-					}
+					},
 				);
 			},
 		});

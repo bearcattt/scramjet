@@ -53,7 +53,7 @@ const SVG_HTML_INTEGRATION_POINTS = ["foreignObject", "desc", "title"];
  */
 export function foreignContextForElement(
 	client: ScramjetClient,
-	element: Element
+	element: Element,
 ): ForeignContext {
 	const nElement = new client.native.Element(element);
 	const namespace = nElement.namespaceURI;
@@ -89,7 +89,7 @@ export function foreignContextForElement(
  */
 export function insideForeignContext(
 	client: ScramjetClient,
-	element: Element | null
+	element: Element | null,
 ): ForeignContext {
 	if (!element) return "html";
 
@@ -105,7 +105,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		html: string,
 		apisource: string,
 		foreignContext: ForeignContext,
-		contextElement?: Element
+		contextElement?: Element,
 	) =>
 		rewriteHtml(html, client.context, client.meta, {
 			loadScripts: false,
@@ -123,7 +123,7 @@ export default function (client: ScramjetClient, _self: Self) {
 	const serialize = (
 		html: string,
 		foreignContext: ForeignContext,
-		xmlMode?: boolean
+		xmlMode?: boolean,
 	) => unrewriteHtml(html, foreignContext, client.context, xmlMode);
 
 	/**
@@ -142,7 +142,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		return (
 			String_indexOf(
 				Object_toString(new client.native.Document(owner)),
-				"XMLDocument"
+				"XMLDocument",
 			) !== -1
 		);
 	};
@@ -181,7 +181,7 @@ export default function (client: ScramjetClient, _self: Self) {
 				case 1: // Element
 					out += serialize(
 						new client.native.Element(child).outerHTML,
-						insideForeignContext(client, child as Element)
+						insideForeignContext(client, child as Element),
 					);
 					break;
 			}
@@ -229,351 +229,356 @@ export default function (client: ScramjetClient, _self: Self) {
 
 	/** Whether `node` is an HTML script or style, whose markup is its text. */
 	const rawTextElement = (node: Node | null): boolean =>
-		node !== null &&
-		text.type(node) === 1 &&
-		isHtmlRawText(node as Element);
+		node !== null && text.type(node) === 1 && isHtmlRawText(node as Element);
 
 	// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
-	client.Intercept(class extends Element {
-		// the IDL union hands a TrustedHTML through as the object it is - that is
-		// what the brand check is for - and on an engine with no TrustedHTML at
-		// all the whole union degrades to a passthrough. the rewriters take a
-		// string either way
-		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
-		set innerHTML(value: string) {
-			// `tagName` rather than `innerHTML`: the brand check has to happen on
-			// every path, and reading the native innerHTML to get one would
-			// serialize the whole subtree for nothing
-			void super.tagName;
-
-			// The response's Trusted Types requirement is checked against what
-			// the PAGE wrote, before any rewriting -- a rewritten string is not
-			// the string the policy was asked about.
-			const html = trustedString(
-				nodeClient(client, this),
-				value,
-				"TrustedHTML",
-				"Element innerHTML"
-			);
-
-			// a script or a style is a raw text element: its "markup" is never
-			// parsed as markup, it is the element's source
-			if (isHtmlRawText(this)) {
-				text.setSource(this, html);
-
-				return;
-			}
-
-			// any other text element parses its content as text, nothing to
-			// rewrite - and rewriting it would escape it into the text
-			if (isTextContext(this)) {
-				super.innerHTML = html;
-
-				return;
-			}
-
-			super.innerHTML = parse(
-				html,
-				"set Element.prototype.innerHTML",
-				foreignContextForElement(client, this),
-				this
-			);
-		}
-
-		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
-		get innerHTML(): string {
-			if (text.kind(this) !== null) {
+	client.Intercept(
+		class extends Element {
+			// the IDL union hands a TrustedHTML through as the object it is - that is
+			// what the brand check is for - and on an engine with no TrustedHTML at
+			// all the whole union degrades to a passthrough. the rewriters take a
+			// string either way
+			@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
+			set innerHTML(value: string) {
+				// `tagName` rather than `innerHTML`: the brand check has to happen on
+				// every path, and reading the native innerHTML to get one would
+				// serialize the whole subtree for nothing
 				void super.tagName;
 
-				return rawTextMarkup(this, !isHtmlRawText(this));
-			}
+				// The response's Trusted Types requirement is checked against what
+				// the PAGE wrote, before any rewriting -- a rewritten string is not
+				// the string the policy was asked about.
+				const html = trustedString(
+					nodeClient(client, this),
+					value,
+					"TrustedHTML",
+					"Element innerHTML",
+				);
 
-			// a text element's content is text: serializing it back through a
-			// parser would turn it into a tree it never was
-			if (isTextContext(this)) return super.innerHTML;
+				// a script or a style is a raw text element: its "markup" is never
+				// parsed as markup, it is the element's source
+				if (isHtmlRawText(this)) {
+					text.setSource(this, html);
 
-			return serialize(super.innerHTML, foreignContextForElement(client, this));
-		}
-
-		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
-		set outerHTML(value: string) {
-			// replacing a child of a script or a style: the fragment is parsed
-			// in that element's raw text context, which makes it one Text node
-			// holding the string as written - that is, more of the program
-			const parent = super.parentNode;
-			if (rawTextElement(parent)) {
-				text.insertText(parent!, this, String(value));
-				super.remove();
-				// Blink's fragment replace merges adjacent Text, and the raw
-				// text model keeps one live node for the whole program
-				text.normalizeChildren(parent as Element);
-				text.sync(parent as Element);
-
-				return;
-			}
-
-			// in a text element the fragment is text, whatever it looks like,
-			// and the native parser already knows how to read it there
-			if (isTextContext(parent)) {
-				super.outerHTML = String(value);
-
-				return;
-			}
-
-			super.outerHTML = parse(
-				String(value),
-				"set Element.prototype.outerHTML",
-				// the fragment replaces this element, so it is parsed in the
-				// context its *parent* supplies
-				insideForeignContext(client, this)
-			);
-		}
-
-		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
-		get outerHTML(): string {
-			if (text.kind(this) !== null && !inXmlDocument(this)) {
-				// a raw text element's children are its source, not markup, and
-				// re-parsing the native serialization cannot tell an element the
-				// page appended from text (nor where a `</script>` inside the
-				// text ends). So only the start tag is serialized, from a
-				// childless clone, and the rest is built as the page wrote it
-				const nElement = new client.native.Element(this);
-				const tag = String_toLowerCase(nElement.localName);
-
-				if (!isHtmlRawText(this)) {
-					// the foreign ones escape their text, so only the start tag
-					// can be taken from the native serialization
-					const empty = serialize(
-						new client.native.Element(nElement.cloneNode(false)).outerHTML,
-						foreignContextForElement(client, this)
-					);
-					const open = String_substring(
-						empty,
-						0,
-						String_indexOf(empty, ">") + 1
-					);
-
-					return open + rawTextMarkup(this, true) + `</${tag}>`;
+					return;
 				}
 
-				const full = serialize(
+				// any other text element parses its content as text, nothing to
+				// rewrite - and rewriting it would escape it into the text
+				if (isTextContext(this)) {
+					super.innerHTML = html;
+
+					return;
+				}
+
+				super.innerHTML = parse(
+					html,
+					"set Element.prototype.innerHTML",
+					foreignContextForElement(client, this),
+					this,
+				);
+			}
+
+			@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
+			get innerHTML(): string {
+				if (text.kind(this) !== null) {
+					void super.tagName;
+
+					return rawTextMarkup(this, !isHtmlRawText(this));
+				}
+
+				// a text element's content is text: serializing it back through a
+				// parser would turn it into a tree it never was
+				if (isTextContext(this)) return super.innerHTML;
+
+				return serialize(
+					super.innerHTML,
+					foreignContextForElement(client, this),
+				);
+			}
+
+			@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
+			set outerHTML(value: string) {
+				// replacing a child of a script or a style: the fragment is parsed
+				// in that element's raw text context, which makes it one Text node
+				// holding the string as written - that is, more of the program
+				const parent = super.parentNode;
+				if (rawTextElement(parent)) {
+					text.insertText(parent!, this, String(value));
+					super.remove();
+					// Blink's fragment replace merges adjacent Text, and the raw
+					// text model keeps one live node for the whole program
+					text.normalizeChildren(parent as Element);
+					text.sync(parent as Element);
+
+					return;
+				}
+
+				// in a text element the fragment is text, whatever it looks like,
+				// and the native parser already knows how to read it there
+				if (isTextContext(parent)) {
+					super.outerHTML = String(value);
+
+					return;
+				}
+
+				super.outerHTML = parse(
+					String(value),
+					"set Element.prototype.outerHTML",
+					// the fragment replaces this element, so it is parsed in the
+					// context its *parent* supplies
+					insideForeignContext(client, this),
+				);
+			}
+
+			@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
+			get outerHTML(): string {
+				if (text.kind(this) !== null && !inXmlDocument(this)) {
+					// a raw text element's children are its source, not markup, and
+					// re-parsing the native serialization cannot tell an element the
+					// page appended from text (nor where a `</script>` inside the
+					// text ends). So only the start tag is serialized, from a
+					// childless clone, and the rest is built as the page wrote it
+					const nElement = new client.native.Element(this);
+					const tag = String_toLowerCase(nElement.localName);
+
+					if (!isHtmlRawText(this)) {
+						// the foreign ones escape their text, so only the start tag
+						// can be taken from the native serialization
+						const empty = serialize(
+							new client.native.Element(nElement.cloneNode(false)).outerHTML,
+							foreignContextForElement(client, this),
+						);
+						const open = String_substring(
+							empty,
+							0,
+							String_indexOf(empty, ">") + 1,
+						);
+
+						return open + rawTextMarkup(this, true) + `</${tag}>`;
+					}
+
+					const full = serialize(
+						super.outerHTML,
+						foreignContextForElement(client, this),
+					);
+					const openEnd = String_indexOf(full, ">") + 1;
+					const closeStart = full.length - tag.length - 3;
+
+					return (
+						String_substring(full, 0, openEnd) +
+						rawTextMarkup(this) +
+						String_substring(full, closeStart)
+					);
+				}
+
+				// the serialization starts with this element's own tag, so it has to
+				// be re-parsed in the context that tag belongs to - its own, not
+				// its parent's: a detached <image> in the SVG namespace parses as
+				// an HTML <img> otherwise, and every camelCase SVG name is lost
+				return serialize(
 					super.outerHTML,
-					foreignContextForElement(client, this)
-				);
-				const openEnd = String_indexOf(full, ">") + 1;
-				const closeStart = full.length - tag.length - 3;
-
-				return (
-					String_substring(full, 0, openEnd) +
-					rawTextMarkup(this) +
-					String_substring(full, closeStart)
+					foreignContextForElement(client, this),
+					inXmlDocument(this),
 				);
 			}
 
-			// the serialization starts with this element's own tag, so it has to
-			// be re-parsed in the context that tag belongs to - its own, not
-			// its parent's: a detached <image> in the SVG namespace parses as
-			// an HTML <img> otherwise, and every camelCase SVG name is lost
-			return serialize(
-				super.outerHTML,
-				foreignContextForElement(client, this),
-				inXmlDocument(this)
-			);
-		}
+			@Arguments("(TrustedHTML or DOMString)", "optional SetHTMLUnsafeOptions")
+			@Returns("undefined")
+			setHTMLUnsafe(html: string, options?: SetHTMLUnsafeOptions): void {
+				// the same raw text context as `innerHTML`'s: the markup is the source
+				if (isHtmlRawText(this)) {
+					void super.tagName;
+					text.setSource(this, String(html));
 
-		@Arguments("(TrustedHTML or DOMString)", "optional SetHTMLUnsafeOptions")
-		@Returns("undefined")
-		setHTMLUnsafe(html: string, options?: SetHTMLUnsafeOptions): void {
-			// the same raw text context as `innerHTML`'s: the markup is the source
-			if (isHtmlRawText(this)) {
+					return;
+				}
+
+				if (isTextContext(this)) {
+					super.setHTMLUnsafe(String(html), options);
+
+					return;
+				}
+
+				super.setHTMLUnsafe(
+					parse(
+						String(html),
+						"Element.prototype.setHTMLUnsafe",
+						foreignContextForElement(client, this),
+						this,
+					),
+					options,
+				);
+			}
+
+			// the sanitizing sibling of setHTMLUnsafe. what it removes is scripting,
+			// not URLs, so everything it leaves behind still has to be rewritten
+			@Arguments("DOMString", "optional SetHTMLOptions")
+			@Returns("undefined")
+			// eslint-disable-next-line scramjet-core/intercept-brand-check -- calls super.setHTML on every path; setHTML is missing from lib.dom
+			setHTML(html: string, options?: SetHTMLOptions): void {
+				// https://wicg.github.io/sanitizer-api/#set-and-filter-html - a
+				// script context is refused outright, and a style's text survives the
+				// sanitizer as text. the native still runs first on an empty string,
+				// for the options' validation and the script case's no-op
+				const what = isHtmlRawText(this) ? text.kind(this) : null;
+				if (what !== null) {
+					super.setHTML("", options);
+					if (what === "style") text.setSource(this, String(html));
+
+					return;
+				}
+
+				if (isTextContext(this)) {
+					super.setHTML(String(html), options);
+
+					return;
+				}
+
+				super.setHTML(
+					parse(
+						String(html),
+						"Element.prototype.setHTML",
+						foreignContextForElement(client, this),
+						this,
+					),
+					options,
+				);
+			}
+
+			@Arguments("optional GetHTMLOptions")
+			@Returns("DOMString")
+			getHTML(options?: GetHTMLOptions): string {
+				// a raw text element serializes its children unescaped, so its markup
+				// is its source - which the rewritten text in the document is not
+				if (text.kind(this) !== null) {
+					void super.getHTML(options);
+
+					return rawTextMarkup(this, !isHtmlRawText(this));
+				}
+
+				if (isTextContext(this)) return super.getHTML(options);
+
+				return serialize(
+					super.getHTML(options),
+					foreignContextForElement(client, this),
+				);
+			}
+
+			@Arguments("DOMString", "(TrustedHTML or DOMString)")
+			@Returns("undefined")
+			insertAdjacentHTML(position: string, string: string): void {
 				void super.tagName;
-				text.setSource(this, String(html));
 
-				return;
+				const where = String_toLowerCase(String(position));
+
+				// a fragment parsed in a script's or a style's context is a single
+				// Text node, so inserting one there is `insertAdjacentText`
+				const outside = where === "beforebegin" || where === "afterend";
+				const inside = where === "afterbegin" || where === "beforeend";
+				const target = outside ? super.parentNode : inside ? this : null;
+				if (rawTextElement(target)) {
+					const reference =
+						where === "beforebegin"
+							? (this as Node)
+							: where === "afterend"
+								? super.nextSibling
+								: where === "afterbegin"
+									? super.firstChild
+									: null;
+					text.insertText(target!, reference, String(string));
+
+					return;
+				}
+
+				// beforebegin and afterend parse against this element's parent, the
+				// other two against this element
+				const context =
+					where === "beforebegin" || where === "afterend"
+						? insideForeignContext(client, this)
+						: foreignContextForElement(client, this);
+
+				if (isTextContext(target)) {
+					super.insertAdjacentHTML(position as InsertPosition, String(string));
+
+					return;
+				}
+
+				super.insertAdjacentHTML(
+					position as InsertPosition,
+					parse(
+						String(string),
+						"Element.prototype.insertAdjacentHTML",
+						context,
+						// beforebegin on the document element has a Document for a
+						// parent, which the native refuses with
+						// NoModificationAllowedError - only an element is a context
+						target !== null && text.type(target) === 1
+							? (target as Element)
+							: undefined,
+					),
+				);
 			}
-
-			if (isTextContext(this)) {
-				super.setHTMLUnsafe(String(html), options);
-
-				return;
-			}
-
-			super.setHTMLUnsafe(
-				parse(
-					String(html),
-					"Element.prototype.setHTMLUnsafe",
-					foreignContextForElement(client, this),
-					this
-				),
-				options
-			);
-		}
-
-		// the sanitizing sibling of setHTMLUnsafe. what it removes is scripting,
-		// not URLs, so everything it leaves behind still has to be rewritten
-		@Arguments("DOMString", "optional SetHTMLOptions")
-		@Returns("undefined")
-		// eslint-disable-next-line scramjet-core/intercept-brand-check -- calls super.setHTML on every path; setHTML is missing from lib.dom
-		setHTML(html: string, options?: SetHTMLOptions): void {
-			// https://wicg.github.io/sanitizer-api/#set-and-filter-html - a
-			// script context is refused outright, and a style's text survives the
-			// sanitizer as text. the native still runs first on an empty string,
-			// for the options' validation and the script case's no-op
-			const what = isHtmlRawText(this) ? text.kind(this) : null;
-			if (what !== null) {
-				super.setHTML("", options);
-				if (what === "style") text.setSource(this, String(html));
-
-				return;
-			}
-
-			if (isTextContext(this)) {
-				super.setHTML(String(html), options);
-
-				return;
-			}
-
-			super.setHTML(
-				parse(
-					String(html),
-					"Element.prototype.setHTML",
-					foreignContextForElement(client, this),
-					this
-				),
-				options
-			);
-		}
-
-		@Arguments("optional GetHTMLOptions")
-		@Returns("DOMString")
-		getHTML(options?: GetHTMLOptions): string {
-			// a raw text element serializes its children unescaped, so its markup
-			// is its source - which the rewritten text in the document is not
-			if (text.kind(this) !== null) {
-				void super.getHTML(options);
-
-				return rawTextMarkup(this, !isHtmlRawText(this));
-			}
-
-			if (isTextContext(this)) return super.getHTML(options);
-
-			return serialize(
-				super.getHTML(options),
-				foreignContextForElement(client, this)
-			);
-		}
-
-		@Arguments("DOMString", "(TrustedHTML or DOMString)")
-		@Returns("undefined")
-		insertAdjacentHTML(position: string, string: string): void {
-			void super.tagName;
-
-			const where = String_toLowerCase(String(position));
-
-			// a fragment parsed in a script's or a style's context is a single
-			// Text node, so inserting one there is `insertAdjacentText`
-			const outside = where === "beforebegin" || where === "afterend";
-			const inside = where === "afterbegin" || where === "beforeend";
-			const target = outside ? super.parentNode : inside ? this : null;
-			if (rawTextElement(target)) {
-				const reference =
-					where === "beforebegin"
-						? (this as Node)
-						: where === "afterend"
-							? super.nextSibling
-							: where === "afterbegin"
-								? super.firstChild
-								: null;
-				text.insertText(target!, reference, String(string));
-
-				return;
-			}
-
-			// beforebegin and afterend parse against this element's parent, the
-			// other two against this element
-			const context =
-				where === "beforebegin" || where === "afterend"
-					? insideForeignContext(client, this)
-					: foreignContextForElement(client, this);
-
-			if (isTextContext(target)) {
-				super.insertAdjacentHTML(position as InsertPosition, String(string));
-
-				return;
-			}
-
-			super.insertAdjacentHTML(
-				position as InsertPosition,
-				parse(
-					String(string),
-					"Element.prototype.insertAdjacentHTML",
-					context,
-					// beforebegin on the document element has a Document for a
-					// parent, which the native refuses with
-					// NoModificationAllowedError - only an element is a context
-					target !== null && text.type(target) === 1
-						? (target as Element)
-						: undefined
-				)
-			);
-		}
-	});
+		},
+	);
 
 	// a shadow root's markup is parsed against its host, which is the element
 	// the fragment will be rendered inside
-	client.Intercept(class extends ShadowRoot {
-		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
-		set innerHTML(value: string) {
-			super.innerHTML = parse(
-				String(value),
-				"set ShadowRoot.prototype.innerHTML",
-				foreignContextForElement(client, super.host)
-			);
-		}
+	client.Intercept(
+		class extends ShadowRoot {
+			@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
+			set innerHTML(value: string) {
+				super.innerHTML = parse(
+					String(value),
+					"set ShadowRoot.prototype.innerHTML",
+					foreignContextForElement(client, super.host),
+				);
+			}
 
-		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
-		get innerHTML(): string {
-			return serialize(
-				super.innerHTML,
-				foreignContextForElement(client, super.host)
-			);
-		}
+			@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
+			get innerHTML(): string {
+				return serialize(
+					super.innerHTML,
+					foreignContextForElement(client, super.host),
+				);
+			}
 
-		@Arguments("(TrustedHTML or DOMString)", "optional SetHTMLUnsafeOptions")
-		@Returns("undefined")
-		setHTMLUnsafe(html: string, options?: SetHTMLUnsafeOptions): void {
-			super.setHTMLUnsafe(
-				parse(
-					String(html),
-					"ShadowRoot.prototype.setHTMLUnsafe",
-					foreignContextForElement(client, super.host)
-				),
-				options
-			);
-		}
+			@Arguments("(TrustedHTML or DOMString)", "optional SetHTMLUnsafeOptions")
+			@Returns("undefined")
+			setHTMLUnsafe(html: string, options?: SetHTMLUnsafeOptions): void {
+				super.setHTMLUnsafe(
+					parse(
+						String(html),
+						"ShadowRoot.prototype.setHTMLUnsafe",
+						foreignContextForElement(client, super.host),
+					),
+					options,
+				);
+			}
 
-		@Arguments("DOMString", "optional SetHTMLOptions")
-		@Returns("undefined")
-		setHTML(html: string, options?: SetHTMLOptions): void {
-			super.setHTML(
-				parse(
-					String(html),
-					"ShadowRoot.prototype.setHTML",
-					foreignContextForElement(client, super.host)
-				),
-				options
-			);
-		}
+			@Arguments("DOMString", "optional SetHTMLOptions")
+			@Returns("undefined")
+			setHTML(html: string, options?: SetHTMLOptions): void {
+				super.setHTML(
+					parse(
+						String(html),
+						"ShadowRoot.prototype.setHTML",
+						foreignContextForElement(client, super.host),
+					),
+					options,
+				);
+			}
 
-		@Arguments("optional GetHTMLOptions")
-		@Returns("DOMString")
-		getHTML(options?: GetHTMLOptions): string {
-			return serialize(
-				super.getHTML(options),
-				foreignContextForElement(client, super.host)
-			);
-		}
-	});
+			@Arguments("optional GetHTMLOptions")
+			@Returns("DOMString")
+			getHTML(options?: GetHTMLOptions): string {
+				return serialize(
+					super.getHTML(options),
+					foreignContextForElement(client, super.host),
+				);
+			}
+		},
+	);
 
 	const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 
@@ -610,7 +615,7 @@ export default function (client: ScramjetClient, _self: Self) {
 				text.kind(parent as Element) !== null
 			) {
 				new client.native.CharacterData(copy).data = text.data(
-					original as CharacterData
+					original as CharacterData,
 				);
 			}
 		}
@@ -630,7 +635,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		) {
 			restoreCopy(
 				new client.native.HTMLTemplateElement(original).content,
-				new client.native.HTMLTemplateElement(copy).content
+				new client.native.HTMLTemplateElement(copy).content,
 			);
 		}
 	};
@@ -654,7 +659,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		} else {
 			const owner = nRoot.ownerDocument;
 			const inert: Document = new client.native.DOMImplementation(
-				new client.native.Document(owner).implementation
+				new client.native.Document(owner).implementation,
 			).createHTMLDocument("");
 			const nInert = new client.native.Document(inert);
 			if (type === 11) {
@@ -679,49 +684,58 @@ export default function (client: ScramjetClient, _self: Self) {
 		return copy;
 	};
 
-	client.Intercept(class extends XMLSerializer {
-		// the document holds rewritten attributes and scripts, and the mirrors
-		// beside them, all of which the native would serialize as they are
-		@Arguments("Node")
-		@Returns("DOMString")
-		serializeToString(root: Node): string {
-			// the native first, for its own brand and argument checks
-			const serialized = super.serializeToString(root);
-			const copy = restoredCopy(root);
+	client.Intercept(
+		class extends XMLSerializer {
+			// the document holds rewritten attributes and scripts, and the mirrors
+			// beside them, all of which the native would serialize as they are
+			@Arguments("Node")
+			@Returns("DOMString")
+			serializeToString(root: Node): string {
+				// the native first, for its own brand and argument checks
+				const serialized = super.serializeToString(root);
+				const copy = restoredCopy(root);
 
-			return copy === null ? serialized : super.serializeToString(copy);
-		}
-	});
+				return copy === null ? serialized : super.serializeToString(copy);
+			}
+		},
+	);
 
 	// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
-	client.Intercept(class extends DOMParser {
-		@Arguments("(TrustedHTML or DOMString)", "DOMParserSupportedType")
-		@Returns("Document")
-		parseFromString(string: string, type: DOMParserSupportedType): Document {
-			const html = String(string);
-			const mime = String(type);
-			const isHtml = isHtmlMimeType(mime);
+	client.Intercept(
+		class extends DOMParser {
+			@Arguments("(TrustedHTML or DOMString)", "DOMParserSupportedType")
+			@Returns("Document")
+			parseFromString(string: string, type: DOMParserSupportedType): Document {
+				const html = String(string);
+				const mime = String(type);
+				const isHtml = isHtmlMimeType(mime);
 
-			// malformed XML is the browser's to report: the rewriter's parse
-			// would repair it on the way through, and the page would never see
-			// its `<parsererror>`
-			if (!isHtml) {
-				const original = super.parseFromString(html, mime as DOMParserSupportedType);
-				if (new client.native.Document(original).querySelector("parsererror")) {
-					return original;
+				// malformed XML is the browser's to report: the rewriter's parse
+				// would repair it on the way through, and the page would never see
+				// its `<parsererror>`
+				if (!isHtml) {
+					const original = super.parseFromString(
+						html,
+						mime as DOMParserSupportedType,
+					);
+					if (
+						new client.native.Document(original).querySelector("parsererror")
+					) {
+						return original;
+					}
 				}
-			}
 
-			return super.parseFromString(
-				rewriteHtml(html, client.context, client.meta, {
-					loadScripts: false,
-					inline: true,
-					source: client.url.href,
-					apisource: "DOMParser.prototype.parseFromString",
-					...(isHtml ? { scriptingEnabled: false } : { xmlMode: true }),
-				}),
-				mime as DOMParserSupportedType
-			);
-		}
-	});
+				return super.parseFromString(
+					rewriteHtml(html, client.context, client.meta, {
+						loadScripts: false,
+						inline: true,
+						source: client.url.href,
+						apisource: "DOMParser.prototype.parseFromString",
+						...(isHtml ? { scriptingEnabled: false } : { xmlMode: true }),
+					}),
+					mime as DOMParserSupportedType,
+				);
+			}
+		},
+	);
 }

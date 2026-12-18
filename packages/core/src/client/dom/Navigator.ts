@@ -49,7 +49,7 @@ function validateProtocolHandler(
 	client: ScramjetClient,
 	method: string,
 	scheme: string,
-	url: string
+	url: string,
 ) {
 	const lower = String_toLowerCase(scheme);
 	const reject = (name: string, detail: string): never => {
@@ -80,7 +80,7 @@ function validateProtocolHandler(
 	if (!schemeOk) {
 		reject(
 			"SecurityError",
-			`The scheme name '${scheme}' is not allowed by URI syntax (RFC3986).`
+			`The scheme name '${scheme}' is not allowed by URI syntax (RFC3986).`,
 		);
 	}
 	if (
@@ -89,7 +89,7 @@ function validateProtocolHandler(
 	) {
 		reject(
 			"SecurityError",
-			`The scheme '${scheme}' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.`
+			`The scheme '${scheme}' doesn't belong to the scheme allowlist. Please prefix non-allowlisted schemes with the string 'web+'.`,
 		);
 	}
 
@@ -103,53 +103,56 @@ function validateProtocolHandler(
 		(parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
 		parsed.origin !== client.url.origin
 	) {
-		reject("SecurityError", "Can only register custom handler in the document's origin.");
+		reject(
+			"SecurityError",
+			"Can only register custom handler in the document's origin.",
+		);
 	}
 
-	if (method === "registerProtocolHandler" && String_indexOf(url, "%s") === -1) {
+	if (
+		method === "registerProtocolHandler" &&
+		String_indexOf(url, "%s") === -1
+	) {
 		reject("SyntaxError", `The url provided ('${url}') does not contain '%s'.`);
 	}
 }
 
 export default function (client: ScramjetClient) {
-	client.Intercept(class extends Navigator {
-		@Arguments("USVString", "optional BodyInit?")
-		@Returns("boolean")
-		sendBeacon(url: string, data?: BodyInit | null): boolean {
-			return super.sendBeacon(client.rewriteUrl(url), data);
-		}
+	client.Intercept(
+		class extends Navigator {
+			@Arguments("USVString", "optional BodyInit?")
+			@Returns("boolean")
+			sendBeacon(url: string, data?: BodyInit | null): boolean {
+				return super.sendBeacon(client.rewriteUrl(url), data);
+			}
 
-		// protocol handlers will not work out of the box since there's no guarantee the service worker will be set up
-		// or any other expectations that the user agent might need
-		// sites can set this up themselves if they want to
-		@Arguments("DOMString", "USVString")
-		@Returns("undefined")
-		registerProtocolHandler(scheme: string, url: string): void {
-			// a body that does nothing still owes a bad receiver the native's
-			// "Illegal invocation": `Navigator.prototype
-			// .registerProtocolHandler.call({}, "web+x", "/?=%s")` is a
-			// TypeError, not a silent no-op. Any attribute read brand-checks
-			void super.userAgent;
+			// protocol handlers will not work out of the box since there's no guarantee the service worker will be set up
+			// or any other expectations that the user agent might need
+			// sites can set this up themselves if they want to
+			@Arguments("DOMString", "USVString")
+			@Returns("undefined")
+			registerProtocolHandler(scheme: string, url: string): void {
+				// a body that does nothing still owes a bad receiver the native's
+				// "Illegal invocation": `Navigator.prototype
+				// .registerProtocolHandler.call({}, "web+x", "/?=%s")` is a
+				// TypeError, not a silent no-op. Any attribute read brand-checks
+				void super.userAgent;
 
-			validateProtocolHandler(
-				client,
-				"registerProtocolHandler",
-				scheme,
-				url
-			);
-		}
+				validateProtocolHandler(client, "registerProtocolHandler", scheme, url);
+			}
 
-		@Arguments("DOMString", "USVString")
-		@Returns("undefined")
-		unregisterProtocolHandler(scheme: string, url: string): void {
-			void super.userAgent;
+			@Arguments("DOMString", "USVString")
+			@Returns("undefined")
+			unregisterProtocolHandler(scheme: string, url: string): void {
+				void super.userAgent;
 
-			validateProtocolHandler(
-				client,
-				"unregisterProtocolHandler",
-				scheme,
-				url
-			);
-		}
-	});
+				validateProtocolHandler(
+					client,
+					"unregisterProtocolHandler",
+					scheme,
+					url,
+				);
+			}
+		},
+	);
 }

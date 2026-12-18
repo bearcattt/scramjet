@@ -99,7 +99,7 @@ export function localPart(qualifiedName: string): string {
  */
 export function ruleAttributeName(
 	namespace: string | null,
-	qualifiedName: string
+	qualifiedName: string,
 ): string | null {
 	if (namespace === null) return qualifiedName;
 	if (namespace === XLINK_NAMESPACE && localPart(qualifiedName) === "href") {
@@ -300,7 +300,7 @@ export class AttributeLayer {
 	rewriter(
 		element: Element,
 		qualifiedName: string,
-		fold = true
+		fold = true,
 	): AttributeRewriter | null {
 		const client = this.client;
 		// keyed on the attribute name and on the element's *local* name, which
@@ -321,7 +321,7 @@ export class AttributeLayer {
 
 			return (value) =>
 				rule.fn(value, client.context, client.meta, (other) =>
-					this.get(element, other)
+					this.get(element, other),
 				);
 		}
 
@@ -341,7 +341,7 @@ export class AttributeLayer {
 					client.meta,
 					false,
 					client,
-					prelude
+					prelude,
 				) as string;
 		}
 
@@ -352,7 +352,7 @@ export class AttributeLayer {
 	rewriterNS(
 		element: Element,
 		namespace: string | null,
-		qualifiedName: string
+		qualifiedName: string,
 	): AttributeRewriter | null {
 		const name = ruleAttributeName(namespace, qualifiedName);
 
@@ -457,7 +457,7 @@ export class AttributeLayer {
 		// a removal that checked for the real one first would leave that mirror
 		// to answer `getAttribute` forever
 		const node: Attr | null = new this.client.native.Element(
-			element
+			element,
 		).getAttributeNode(qualifiedName);
 		const mirror = this.raw.get(element, mirrorAttributeName(qualifiedName));
 		const standIn = this.standIn(element, qualifiedName);
@@ -483,7 +483,7 @@ export class AttributeLayer {
 		const node =
 			this.standIn(element, name) ??
 			new this.client.native.Element(element).getAttributeNode(
-				mirrorAttributeName(name)
+				mirrorAttributeName(name),
 			);
 		this.remove(element, name);
 
@@ -516,7 +516,7 @@ export class AttributeLayer {
 		element: Element,
 		name: string,
 		attr: Attr,
-		value: string | null
+		value: string | null,
 	) {
 		this.standIns.get(element)?.delete(name);
 		this.standInOwners.delete(attr);
@@ -549,7 +549,7 @@ export class AttributeLayer {
 		element: Element,
 		name: string,
 		oldValue: string | null,
-		newValue: string | null
+		newValue: string | null,
 	) {
 		const client = this.client;
 		const registry = client.global.customElements as
@@ -561,7 +561,7 @@ export class AttributeLayer {
 		let definition: CustomElementConstructor | undefined;
 		try {
 			definition = new client.native.CustomElementRegistry(registry).get(
-				nElement.localName
+				nElement.localName,
 			);
 		} catch {
 			return;
@@ -599,7 +599,7 @@ export class AttributeLayer {
 	/** The qualified names the page should see, in the document's order. */
 	names(element: Element): string[] {
 		const all: string[] = new this.client.native.Element(
-			element
+			element,
 		).getAttributeNames();
 
 		let internal = false;
@@ -641,7 +641,7 @@ export class AttributeLayer {
 	 */
 	nodes(element: Element): Attr[] {
 		const map = new this.client.native.NamedNodeMap(
-			new this.client.native.Element(element).attributes
+			new this.client.native.Element(element).attributes,
 		);
 		const length = map.length;
 		const out: Attr[] = [];
@@ -728,7 +728,7 @@ export class AttributeLayer {
 	strippedNode(
 		element: Element,
 		localName: string,
-		caseSensitive = false
+		caseSensitive = false,
 	): Attr | null {
 		if (isInternalAttribute(localName)) return null;
 		if (this.raw.has(element, localName)) return null;
@@ -891,7 +891,7 @@ export class AttributeLayer {
 		name: string,
 		attr: Attr,
 		value: string,
-		old: string | null
+		old: string | null,
 	): Attr | null {
 		const previous = this.standIn(element, name);
 
@@ -966,7 +966,7 @@ export class AttributeLayer {
 		// https://dom.spec.whatwg.org/#concept-element-attributes-set
 		const previous: Attr | null = nElement.getAttributeNodeNS(
 			namespace,
-			new this.client.native.Attr(attr).localName
+			new this.client.native.Attr(attr).localName,
 		);
 		const previousName = previous ? this.attrName(previous) : null;
 		const previousMirror = previous ? this.mirrorOf(element, previous) : null;

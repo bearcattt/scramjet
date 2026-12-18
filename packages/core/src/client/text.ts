@@ -168,7 +168,7 @@ export class TextLayer {
 			type,
 			language,
 			type !== null,
-			language !== null
+			language !== null,
 		);
 	}
 
@@ -196,7 +196,7 @@ export class TextLayer {
 					client.context,
 					client.meta,
 					module,
-					client
+					client,
 				) as string;
 		}
 
@@ -324,7 +324,7 @@ export class TextLayer {
 			this.attrs.raw.set(
 				element,
 				attribute,
-				bytesToBase64(TextEncoder_encode(text))
+				bytesToBase64(TextEncoder_encode(text)),
 			);
 		} else {
 			// the text is not rewritten, so there is nothing to recover and a
@@ -392,7 +392,7 @@ export class TextLayer {
 	 */
 	private syncStyleByNode(
 		children: CharacterData[],
-		rewrite: (text: string) => string
+		rewrite: (text: string) => string,
 	): boolean {
 		const texts: string[] = [];
 		for (let i = 0; i < children.length; i++) {
@@ -460,7 +460,7 @@ export class TextLayer {
 	 */
 	registeredImportMaps(document: Document): string[] {
 		const found: NodeListOf<Element> = new this.client.native.Document(
-			document
+			document,
 		).querySelectorAll("script[type=importmap i]");
 		for (let i = 0; i < found.length; i++) this.noteImportMap(found[i]);
 
@@ -549,7 +549,7 @@ export class TextLayer {
 	 * Text child and removes the rest.
 	 */
 	textChildrenSnapshot(
-		element: Element
+		element: Element,
 	): { node: CharacterData; source: string | undefined }[] {
 		const children = this.textChildren(element);
 		const out: { node: CharacterData; source: string | undefined }[] = [];
@@ -563,7 +563,7 @@ export class TextLayer {
 	/** Hand back page data to every node of a snapshot that left `element`. */
 	releaseLeft(
 		element: Element,
-		snapshot: { node: CharacterData; source: string | undefined }[]
+		snapshot: { node: CharacterData; source: string | undefined }[],
 	): void {
 		for (let i = 0; i < snapshot.length; i++) {
 			const { node, source } = snapshot[i];
@@ -890,7 +890,7 @@ export class TextLayer {
 	private insertion(
 		parent: Node | null,
 		nodes: readonly unknown[],
-		prepare = true
+		prepare = true,
 	): InsertionCommit | null {
 		const target = this.asElement(parent);
 		const into = target ? this.kind(target) : null;
@@ -981,7 +981,7 @@ export class TextLayer {
 		parent: Node | null,
 		nodes: readonly unknown[],
 		insert: () => T,
-		prepare = true
+		prepare = true,
 	): T {
 		const commit = this.insertion(parent, nodes, prepare);
 		if (!commit) return insert();
@@ -1010,7 +1010,7 @@ export class TextLayer {
 			parent,
 			[node],
 			(): Text =>
-				new this.client.native.Node(parent).insertBefore(node, reference)
+				new this.client.native.Node(parent).insertBefore(node, reference),
 		);
 	}
 

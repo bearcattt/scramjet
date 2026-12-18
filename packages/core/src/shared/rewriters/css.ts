@@ -10,7 +10,7 @@ import { RegExp_exec, String } from "@/shared/snapshot";
 export function rewriteCss(
 	css: string,
 	context: ScramjetContext,
-	meta: URLMeta
+	meta: URLMeta,
 ) {
 	return handleCss("rewrite", css, context, meta);
 }
@@ -35,7 +35,7 @@ function handleCss(
 	type: "rewrite" | "unrewrite",
 	css: string,
 	context: ScramjetContext,
-	meta?: URLMeta
+	meta?: URLMeta,
 ) {
 	// regex from vk6 (https://github.com/ading2210)
 	const urlRegex =
@@ -61,7 +61,7 @@ function handleCss(
 			match,
 			doubleQuotedUrl: string | undefined,
 			singleQuotedUrl: string | undefined,
-			unquotedUrl: string | undefined
+			unquotedUrl: string | undefined,
 		) => {
 			const url = doubleQuotedUrl ?? singleQuotedUrl ?? unquotedUrl;
 
@@ -79,7 +79,7 @@ function handleCss(
 
 			// a callback - see the @import rewrite below
 			return match.replace(url, () => encodedUrl);
-		}
+		},
 	);
 	css = css.replace(Atruleregex, (match, importStatement: string) => {
 		const rewritten = importStatement.replace(
@@ -94,7 +94,7 @@ function handleCss(
 						: unrewriteUrl(url.trim(), context);
 
 				return `${firstQuote}${encodedUrl}${endQuote}`;
-			}
+			},
 		);
 
 		// a callback, not the string: a fragment is not percent-encoded, and
