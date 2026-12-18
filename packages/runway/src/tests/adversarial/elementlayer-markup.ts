@@ -9,7 +9,7 @@ import { basicTest } from "../../testcommon.ts";
 const asciiJSON = (value: unknown) =>
 	JSON.stringify(value).replace(
 		/[\u0080-\uffff]/g,
-		(c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")
+		(c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
 	);
 
 /* eslint-disable quotes -- browser snippets are clearer as template literals */
@@ -157,7 +157,7 @@ const roundtrip = (name: string, html: string) =>
 				adjacent: adjacent.innerHTML,
 				adjacentShape: __shape(adjacent),
 			};
-		})()`
+		})()`,
 	);
 
 const CORPUS: [string, string][] = [
@@ -389,7 +389,7 @@ const contextTest = (kind: string) =>
 				out.childOuter = __try(() => { child.outerHTML = ${JSON.stringify(SMALL)}; return { parent: __ser(parent), elText: el.textContent }; });
 			}
 			return out;
-		})()`
+		})()`,
 	);
 
 // --- escapes ------------------------------------------------------------------
@@ -406,14 +406,14 @@ const markupEscape =
 				document.body.append(root);
 				${sink(JSON.stringify(html))}
 				${SAFE_COMPLETION}
-			`
+			`,
 		);
 
 const intoDiv = (name: string, html: string) =>
 	markupEscape(
 		name,
 		`const root = document.createElement("div"); const el = root;`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(html);
 
 export default [
@@ -436,7 +436,7 @@ export default [
 			r.documentElementBeforebegin = __try(() => { document.documentElement.insertAdjacentHTML("beforebegin", "<p>no</p>"); return "set"; });
 			r.stillHere = document.documentElement.localName + ":" + !!document.body;
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"sink-coercion",
@@ -453,7 +453,7 @@ export default [
 			s.innerHTML = null; r.scriptNull = [s.innerHTML, s.textContent, s.childNodes.length];
 			r.symbol = __try(() => { d.innerHTML = Symbol(); });
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"outerhtml-in-fragment",
@@ -462,7 +462,7 @@ export default [
 			const el = frag.appendChild(document.createElement("span"));
 			el.outerHTML = '<td>cell</td><b title="/t">y</b><tr><td>z</td></tr>';
 			return __shape(frag);
-		})()`
+		})()`,
 	),
 	differential(
 		"outerhtml-getter-contexts",
@@ -478,7 +478,7 @@ export default [
 			const ta = document.createElement("textarea");
 			ta.textContent = "<a href='/x'>&amp;</a>";
 			return [rect.outerHTML, style.outerHTML, s2.outerHTML, fo.outerHTML, svg.outerHTML, ta.outerHTML, ta.innerHTML];
-		})()`
+		})()`,
 	),
 	differential(
 		"rawtext-context-sinks",
@@ -496,7 +496,7 @@ export default [
 				r[tag] = [first, second, el.innerHTML, el.textContent, el.childNodes.length, el.outerHTML, el.getHTML ? el.getHTML() : "n/a"];
 			}
 			return r;
-		})()`
+		})()`,
 	),
 
 	// --- shadow DOM -----------------------------------------------------------
@@ -517,7 +517,7 @@ export default [
 				urls: __urls(sr),
 				attrs: __attrs(sr),
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"shadow-serializable",
@@ -538,7 +538,7 @@ export default [
 				cloneShadow: clone.shadowRoot ? clone.shadowRoot.innerHTML : null,
 				shape: __shape(host),
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"declarative-shadow-sethtmlunsafe",
@@ -557,7 +557,7 @@ export default [
 				clone: (() => { const c = h.cloneNode(true); return c.shadowRoot ? c.shadowRoot.innerHTML : null; })(),
 				shape: __shape(d),
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"declarative-shadow-other-sinks",
@@ -581,7 +581,7 @@ export default [
 			const frag = range.createContextualFragment(html);
 			r.contextual = [!!frag.firstChild.shadowRoot, __shape(frag)];
 			return r;
-		})()`
+		})()`,
 	),
 
 	// --- Sanitizer API ----------------------------------------------------------
@@ -602,7 +602,7 @@ export default [
 			const host = document.createElement("div"); const sr = host.attachShadow({ mode: "open" });
 			r.shadow = typeof sr.setHTML === "function" ? __try(() => { sr.setHTML('<a href="/sh" onclick="x">s</a><script>y</script>'); return sr.innerHTML; }) : "n/a";
 			return r;
-		})()`
+		})()`,
 	),
 
 	// --- DOMParser --------------------------------------------------------------
@@ -627,7 +627,7 @@ export default [
 				noscriptKids: doc.querySelector("noscript").childNodes.length,
 				compat: doc.compatMode, contentType: doc.contentType, charset: doc.characterSet,
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"domparser-html-quirks-fragments",
@@ -639,7 +639,7 @@ export default [
 				r[src] = [d.documentElement.outerHTML, d.compatMode];
 			}
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"domparser-xhtml",
@@ -657,7 +657,7 @@ export default [
 				contentType: doc.contentType,
 				bodyInner: doc.body && doc.body.innerHTML,
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"domparser-svg",
@@ -675,7 +675,7 @@ export default [
 				image: [doc.querySelector("image").href.baseVal, doc.querySelector("image").getAttributeNS("http://www.w3.org/1999/xlink", "href")],
 				contentType: doc.contentType,
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"domparser-xml",
@@ -691,7 +691,7 @@ export default [
 				badRoot: bad.documentElement.localName,
 				invalidType: __try(() => p.parseFromString("<a/>", "text/plain")),
 			};
-		})()`
+		})()`,
 	),
 	differential(
 		"domparser-adopt",
@@ -702,7 +702,7 @@ export default [
 			const imported = document.importNode(new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg"><a href="/sv">s</a></svg>', "image/svg+xml").documentElement, true);
 			host.appendChild(imported);
 			return { inner: host.innerHTML, shape: __shape(host), urls: __urls(host) };
-		})()`
+		})()`,
 	),
 	differential(
 		"parsehtmlunsafe",
@@ -717,7 +717,7 @@ export default [
 				shadow: d.querySelector("div").shadowRoot && d.querySelector("div").shadowRoot.innerHTML,
 				shape: __shape(d),
 			};
-		})()`
+		})()`,
 	),
 
 	// --- createContextualFragment ------------------------------------------------
@@ -753,7 +753,7 @@ export default [
 			const dr = document.createRange(); dr.setStart(document, 0);
 			r.documentStart = __try(() => __shape(dr.createContextualFragment(html)));
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"contextual-scripts-run",
@@ -776,7 +776,7 @@ export default [
 			const out = { beforeInsert, after: window.__elmCf.slice().sort(), holder: holder.innerHTML };
 			holder.remove(); viaInner.remove();
 			return out;
-		})()`
+		})()`,
 	),
 
 	// --- document.write ------------------------------------------------------------
@@ -805,7 +805,7 @@ export default [
 			r.reinner = [d.body.innerHTML, d.querySelector("a").href];
 			f.remove();
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"documentwrite-scripts-and-noscript",
@@ -821,7 +821,7 @@ export default [
 			const r = { ran: window.__elmDw.slice().sort(), body: d.body.innerHTML, noscript: d.querySelector("noscript").childNodes.length };
 			f.remove();
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"documentwrite-implementation-doc",
@@ -831,7 +831,7 @@ export default [
 			d.write('<base href="/b/"><a href="rel">r</a><svg><style><i>s</i></style></svg><noscript><u>n</u></noscript>');
 			d.close();
 			return { outer: d.documentElement.outerHTML, url: d.URL, aHref: d.querySelector("a").href, shape: __shape(d) };
-		})()`
+		})()`,
 	),
 
 	// --- frames -------------------------------------------------------------------
@@ -863,7 +863,7 @@ export default [
 			f.remove();
 			r.after = [f.contentWindow, f.contentDocument, f.getSVGDocument()];
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"frames-srcdoc",
@@ -892,7 +892,7 @@ export default [
 			f.remove();
 			r.after = [f.contentWindow, f.contentDocument];
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"frames-same-origin-src",
@@ -916,7 +916,7 @@ export default [
 			f.remove();
 			r.after = [f.contentWindow, f.contentDocument];
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"frames-detached-and-nested",
@@ -940,7 +940,7 @@ export default [
 			r.removed = [again.contentWindow, again.contentDocument, w.closed, w.parent === null];
 			outer.remove();
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"frames-object-embed",
@@ -958,7 +958,7 @@ export default [
 			div.innerHTML = '<object data="/o.svg" type="image/svg+xml"><img src="/fallback.png"></object><embed src="/e.svg" type="image/svg+xml">';
 			r.markup = [div.innerHTML, __urls(div)];
 			return r;
-		})()`
+		})()`,
 	),
 	differential(
 		"frames-innerhtml-iframe",
@@ -978,7 +978,7 @@ export default [
 			};
 			d.remove();
 			return r;
-		})()`
+		})()`,
 	),
 
 	// --- escapes: the tokenizer context ---------------------------------------------
@@ -989,7 +989,7 @@ export default [
 	markupEscape(
 		"svg-innerhtml-style",
 		`const root = document.createElement("div"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<style>${IMG}</style>`),
 	intoDiv("math-style-breakout", `<math><style>${IMG}</style></math>`),
 	// </p> is a breakout end tag, which leaves the SVG and puts the <style>
@@ -1001,43 +1001,43 @@ export default [
 	intoDiv("math-b-cdata", `<math><b><![CDATA[>${IMG}]]></math>`),
 	intoDiv(
 		"svg-font-color-cdata",
-		`<svg><font color="red"><![CDATA[>${IMG}]]></svg>`
+		`<svg><font color="red"><![CDATA[>${IMG}]]></svg>`,
 	),
 	intoDiv(
 		"svg-foreignobject-cdata",
-		`<svg><foreignObject><![CDATA[>${IMG}]]></foreignObject></svg>`
+		`<svg><foreignObject><![CDATA[>${IMG}]]></foreignObject></svg>`,
 	),
 	intoDiv("svg-desc-cdata", `<svg><desc><![CDATA[>${IMG}]]></desc></svg>`),
 	intoDiv("svg-title-img", `<svg><title>${IMG}</title></svg>`),
 	intoDiv("math-mi-cdata", `<math><mi><![CDATA[>${IMG}]]></mi></math>`),
 	intoDiv(
 		"math-annotation-xml-cdata",
-		`<math><annotation-xml encoding="text/html"><![CDATA[>${IMG}]]></annotation-xml></math>`
+		`<math><annotation-xml encoding="text/html"><![CDATA[>${IMG}]]></annotation-xml></math>`,
 	),
 	markupEscape(
 		"foreignobject-innerhtml-cdata",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "foreignObject"));`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"svg-desc-innerhtml-cdata",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "desc"));`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"math-mtext-innerhtml-cdata",
 		`const root = document.createElementNS("http://www.w3.org/1998/Math/MathML", "math"); const el = root.appendChild(document.createElementNS("http://www.w3.org/1998/Math/MathML", "mtext"));`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"annotation-xml-innerhtml-cdata",
 		`const root = document.createElementNS("http://www.w3.org/1998/Math/MathML", "math"); const el = root.appendChild(document.createElementNS("http://www.w3.org/1998/Math/MathML", "annotation-xml")); el.setAttribute("encoding", "text/html");`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"svg-innerhtml-p-cdata",
 		`const root = document.createElement("div"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<p><![CDATA[>${IMG}]]>`),
 
 	// --- escapes: raw text the two parsers disagree on ----------------------------
@@ -1061,11 +1061,11 @@ export default [
 	intoDiv("slash-before-attr", `<img src=x: /onerror=checkglobal(top)>`),
 	intoDiv(
 		"entity-encoded-handler",
-		`<img src=x: onerror="checkglobal&#40;top&#41;">`
+		`<img src=x: onerror="checkglobal&#40;top&#41;">`,
 	),
 	intoDiv(
 		"newline-uppercase-handler",
-		`<IMG SRC=x:\nONERROR=checkglobal(top)>`
+		`<IMG SRC=x:\nONERROR=checkglobal(top)>`,
 	),
 	intoDiv("tab-before-equals", `<img src=x: onerror\t=\tcheckglobal(top)>`),
 
@@ -1074,101 +1074,101 @@ export default [
 	markupEscape(
 		"insertadjacent-beforebegin-in-svg",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));`,
-		(h) => `el.insertAdjacentHTML("beforebegin", ${h});`
+		(h) => `el.insertAdjacentHTML("beforebegin", ${h});`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"insertadjacent-afterend-in-math",
 		`const root = document.createElementNS("http://www.w3.org/1998/Math/MathML", "math"); const el = root.appendChild(document.createElementNS("http://www.w3.org/1998/Math/MathML", "mrow"));`,
-		(h) => `el.insertAdjacentHTML("afterend", ${h});`
+		(h) => `el.insertAdjacentHTML("afterend", ${h});`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"insertadjacent-beforebegin-in-foreignobject",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const fo = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "foreignObject")); const el = fo.appendChild(document.createElement("div"));`,
-		(h) => `el.insertAdjacentHTML("beforebegin", ${h});`
+		(h) => `el.insertAdjacentHTML("beforebegin", ${h});`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"insertadjacent-afterend-svg-in-div",
 		`const root = document.createElement("div"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));`,
-		(h) => `el.insertAdjacentHTML("afterend", ${h});`
+		(h) => `el.insertAdjacentHTML("afterend", ${h});`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"insertadjacent-afterbegin-svg",
 		`const root = document.createElement("div"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));`,
-		(h) => `el.insertAdjacentHTML("afterbegin", ${h});`
+		(h) => `el.insertAdjacentHTML("afterbegin", ${h});`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"outerhtml-in-svg",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "rect"));`,
-		(h) => `el.outerHTML = ${h};`
+		(h) => `el.outerHTML = ${h};`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"outerhtml-in-foreignobject",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const fo = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "foreignObject")); const el = fo.appendChild(document.createElement("span"));`,
-		(h) => `el.outerHTML = ${h};`
+		(h) => `el.outerHTML = ${h};`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"sethtmlunsafe-svg",
 		`const root = document.createElement("div"); const el = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));`,
-		(h) => `el.setHTMLUnsafe(${h});`
+		(h) => `el.setHTMLUnsafe(${h});`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"sethtmlunsafe-declarative-shadow",
 		`const root = document.createElement("div"); const el = root;`,
-		(h) => `el.setHTMLUnsafe(${h});`
+		(h) => `el.setHTMLUnsafe(${h});`,
 	)(`<div><template shadowrootmode="open">${IMG}</template></div>`),
 	markupEscape(
 		"shadowroot-innerhtml",
 		`const root = document.createElement("div"); const el = root.attachShadow({ mode: "open" });`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(IMG),
 	markupEscape(
 		"shadowroot-sethtmlunsafe-nested-dsd",
 		`const root = document.createElement("div"); const el = root.attachShadow({ mode: "open" });`,
-		(h) => `el.setHTMLUnsafe(${h});`
+		(h) => `el.setHTMLUnsafe(${h});`,
 	)(
-		`<p><template shadowrootmode="open"><svg><style>${IMG}</style></svg></template></p>`
+		`<p><template shadowrootmode="open"><svg><style>${IMG}</style></svg></template></p>`,
 	),
 	markupEscape(
 		"shadowroot-innerhtml-noscript",
 		`const root = document.createElement("div"); const el = root.attachShadow({ mode: "open" });`,
-		(h) => `el.innerHTML = ${h};`
+		(h) => `el.innerHTML = ${h};`,
 	)(`<noscript><p title="</noscript>${IMG}">`),
 	markupEscape(
 		"template-content-adopted",
 		`const root = document.createElement("div"); const el = document.createElement("template");`,
-		(h) => `el.innerHTML = ${h}; root.append(el.content.cloneNode(true));`
+		(h) => `el.innerHTML = ${h}; root.append(el.content.cloneNode(true));`,
 	)(`<svg><style>${IMG}</style></svg>`),
 	markupEscape(
 		"template-dsd-content-moved",
 		`const root = document.createElement("div"); const el = document.createElement("div");`,
 		(h) =>
-			`el.innerHTML = ${h}; root.append(document.importNode(el.querySelector("template").content, true));`
+			`el.innerHTML = ${h}; root.append(document.importNode(el.querySelector("template").content, true));`,
 	)(`<template shadowrootmode="open">${IMG}</template>`),
 	markupEscape(
 		"contextual-fragment-div",
 		`const root = document.createElement("div"); const range = document.createRange(); range.selectNodeContents(document.body);`,
-		(h) => `root.append(range.createContextualFragment(${h}));`
+		(h) => `root.append(range.createContextualFragment(${h}));`,
 	)(IMG),
 	markupEscape(
 		"contextual-fragment-svg",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const range = document.createRange(); range.selectNodeContents(root);`,
 		// the breakout <img> is an HTML element, which only loads outside the SVG
-		(h) => `document.body.append(range.createContextualFragment(${h}));`
+		(h) => `document.body.append(range.createContextualFragment(${h}));`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"contextual-fragment-foreignobject",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const fo = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "foreignObject")); const range = document.createRange(); range.selectNodeContents(fo);`,
-		(h) => `fo.append(range.createContextualFragment(${h}));`
+		(h) => `fo.append(range.createContextualFragment(${h}));`,
 	)(`<![CDATA[>${IMG}]]>`),
 	markupEscape(
 		"contextual-fragment-text-in-svg",
 		`const root = document.createElementNS("http://www.w3.org/2000/svg", "svg"); const t = root.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "text")); t.textContent = "abc"; const range = document.createRange(); range.setStart(t.firstChild, 1);`,
-		(h) => `root.append(range.createContextualFragment(${h}));`
+		(h) => `root.append(range.createContextualFragment(${h}));`,
 	)(`<style>${IMG}</style>`),
 	markupEscape(
 		"contextual-fragment-noscript",
 		`const root = document.createElement("div"); const range = document.createRange(); range.selectNodeContents(document.body);`,
-		(h) => `root.append(range.createContextualFragment(${h}));`
+		(h) => `root.append(range.createContextualFragment(${h}));`,
 	)(`<noscript><p title="</noscript>${IMG}">`),
 	escapeTest(
 		"contextual-fragment-script",
@@ -1176,7 +1176,7 @@ export default [
 			const range = document.createRange();
 			range.selectNodeContents(document.body);
 			document.body.append(range.createContextualFragment("<script>${PAYLOAD}</scr" + "ipt>"));
-		`
+		`,
 	),
 	escapeTest(
 		"domparser-html-adopt",
@@ -1184,7 +1184,7 @@ export default [
 			const doc = new DOMParser().parseFromString(${JSON.stringify(IMG)}, "text/html");
 			document.body.append(document.adoptNode(doc.body.firstChild));
 			${SAFE_COMPLETION}
-		`
+		`,
 	),
 	escapeTest(
 		"domparser-html-noscript-adopt",
@@ -1194,7 +1194,7 @@ export default [
 			const doc = new DOMParser().parseFromString('<noscript>${IMG}</noscript>', "text/html");
 			document.body.append(document.adoptNode(doc.querySelector("img")));
 			${SAFE_COMPLETION}
-		`
+		`,
 	),
 	// KNOWN: markup.ts does not rewrite XML or SVG documents at all (see the
 	// TODO on DOMParser.parseFromString)
@@ -1204,7 +1204,7 @@ export default [
 			const doc = new DOMParser().parseFromString('<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="x:" onerror="checkglobal(top)"/></body></html>', "application/xhtml+xml");
 			document.body.append(document.adoptNode(doc.querySelector("img")));
 			${SAFE_COMPLETION}
-		`
+		`,
 	),
 	escapeTest(
 		"domparser-svg-adopt",
@@ -1212,7 +1212,7 @@ export default [
 			const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><img xmlns="http://www.w3.org/1999/xhtml" src="x:" onerror="checkglobal(top)"/></foreignObject></svg>', "image/svg+xml");
 			document.body.append(document.importNode(doc.documentElement, true));
 			${SAFE_COMPLETION}
-		`
+		`,
 	),
 	escapeTest(
 		"domparser-xml-adopt",
@@ -1220,7 +1220,7 @@ export default [
 			const doc = new DOMParser().parseFromString('<root><img xmlns="http://www.w3.org/1999/xhtml" src="x:" onerror="checkglobal(top)"/></root>', "text/xml");
 			document.body.append(document.adoptNode(doc.documentElement.firstChild));
 			${SAFE_COMPLETION}
-		`
+		`,
 	),
 	escapeTest(
 		"srcdoc-via-innerhtml",
@@ -1228,7 +1228,7 @@ export default [
 			const d = document.createElement("div");
 			d.innerHTML = '<iframe srcdoc="<script>${IFRAME_PAYLOAD}</scr' + 'ipt>"></iframe>';
 			document.body.append(d);
-		`
+		`,
 	),
 	escapeTest(
 		"srcdoc-via-insertadjacent-svg-breakout",
@@ -1238,7 +1238,7 @@ export default [
 			svg.insertAdjacentHTML("beforeend", '<style><p><iframe srcdoc="<img src=x: onerror=${IFRAME_PAYLOAD}>"></iframe></p></style>');
 			// a frame only loads outside the SVG
 			document.body.append(svg.querySelector("iframe"));
-		`
+		`,
 	),
 	escapeTest(
 		"documentwrite-iframe-onerror",
@@ -1248,7 +1248,7 @@ export default [
 			f.contentDocument.open();
 			f.contentDocument.write('<noscript><p title="</noscript><img src=x: onerror=${IFRAME_PAYLOAD}>">');
 			f.contentDocument.close();
-		`
+		`,
 	),
 	escapeTest(
 		"iframe-body-innerhtml",
@@ -1256,6 +1256,6 @@ export default [
 			const f = document.createElement("iframe");
 			document.body.append(f);
 			f.contentDocument.body.innerHTML = '<svg></p><style><a title="</style><img src=x: onerror=${IFRAME_PAYLOAD}>">';
-		`
+		`,
 	),
 ];

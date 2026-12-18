@@ -295,7 +295,7 @@ const setterTest = (tag: string, part: string, values: string) =>
 				}
 			}
 			return out;
-		})()`
+		})()`,
 	);
 
 export default [
@@ -304,8 +304,8 @@ export default [
 	...PROBES.map(([tag, prop, attr]) =>
 		differential(
 			`probe-${tag}-${prop}`,
-			`probe(${JSON.stringify(tag)}, ${JSON.stringify(prop)}, ${JSON.stringify(attr)})`
-		)
+			`probe(${JSON.stringify(tag)}, ${JSON.stringify(prop)}, ${JSON.stringify(attr)})`,
+		),
 	),
 
 	// a URL's query is percent-encoded in the document's encoding. the runway
@@ -320,7 +320,7 @@ export default [
 			const img = document.createElement("img");
 			img.src = "/p?\\u00fc";
 			return { charset: document.characterSet, a: a.href, search: a.search, img: img.src };
-		})()`
+		})()`,
 	),
 
 	// the IDL setter converts to USVString, which replaces a lone surrogate;
@@ -337,7 +337,7 @@ export default [
 				out[tag + "." + prop] = [e.getAttribute(attr), e[prop], f.getAttribute(attr), f[prop]];
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// the setter stringifies whatever it is handed, the way the binding does
@@ -356,7 +356,7 @@ export default [
 				try { img.src = v; out.push("no-throw"); } catch (e) { out.push(e.name); }
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// removing the attribute takes the getter back to ""
@@ -372,7 +372,7 @@ export default [
 				out[tag] = [set, e[prop], e.hasAttribute(attr), e.getAttributeNames()];
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// parsed markup lands in the mirror via the HTML rewriter, not a setter
@@ -386,7 +386,7 @@ export default [
 				html: d.innerHTML,
 				values: [q("img").src, q("img").srcset, q("a").href, q("area").href, q("form").action, q("button").formAction, q("input").formAction, q("input").src, q("video").poster, q("video").src, q("source").src, q("track").src, q("iframe").src, q("iframe").srcdoc, q("object").data, q("embed").src, q("link").href, q("link").imageSrcset, q("blockquote").cite, q("del").cite, q("ins").cite, q("q").cite],
 			};
-		})()`
+		})()`,
 	),
 
 	// blob: URLs from this page resolve to themselves
@@ -409,7 +409,7 @@ export default [
 			} finally {
 				URL.revokeObjectURL(u);
 			}
-		})()`
+		})()`,
 	),
 
 	// --- form submission targets ---------------------------------------------
@@ -433,7 +433,7 @@ export default [
 				out.push([v, clean(f.action), clean(b.formAction), clean(i.formAction), f.getAttribute("action")]);
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// Blink's form action goes through its own URL completion rather than
@@ -465,7 +465,7 @@ export default [
 				out.push(["created", v, f.action, b.formAction]);
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -479,20 +479,20 @@ export default [
 			const i = document.createElement("input");
 			i.formAction = "#frag";
 			return [f.action, g.action, h.action, i.formAction];
-		})`
+		})`,
 	),
 
 	// --- the document base URL -----------------------------------------------
 
 	...BASES.map(([name, href]) =>
-		differential(`base-${name}`, `withBase(${href}, () => readBase())`)
+		differential(`base-${name}`, `withBase(${href}, () => readBase())`),
 	),
 
 	differential("base-none", `readBase()`),
 
 	differential(
 		"base-without-href",
-		`withBase(null, (b) => [b.href, b.getAttribute("href"), readBase()])`
+		`withBase(null, (b) => [b.href, b.getAttribute("href"), readBase()])`,
 	),
 
 	// the first base element *with an href* wins, in tree order
@@ -519,7 +519,7 @@ export default [
 				second.remove();
 				third.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	// a base element in the body counts too; tree order still decides
@@ -535,7 +535,7 @@ export default [
 			} finally {
 				late.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	// an SVG element that happens to be called "base" is not a base element
@@ -558,7 +558,7 @@ export default [
 				svg.remove();
 				real.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -582,7 +582,7 @@ export default [
 			}
 			out.push(document.baseURI);
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -596,7 +596,7 @@ export default [
 			} finally {
 				holder.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	// the base.href getter resolves against the fallback base URL, not the
@@ -611,7 +611,7 @@ export default [
 				out.push([v, b.href]);
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -628,7 +628,7 @@ export default [
 				}
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// the document's URL moves with the history API, and every relative URL,
@@ -649,7 +649,7 @@ export default [
 			}
 			out.push(location.href === original, readBase());
 			return out;
-		})()`
+		})()`,
 	),
 
 	// a base element in a shadow tree is not the document's
@@ -668,7 +668,7 @@ export default [
 			} finally {
 				host.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	// base href and URL attributes written as Attr nodes
@@ -710,7 +710,7 @@ export default [
 			f.toggleAttribute("credentialless");
 			out.push([f.credentialless, f.hasAttribute("credentialless")]);
 			return out;
-		})()`
+		})()`,
 	),
 
 	// --- documents other than this one ---------------------------------------
@@ -727,7 +727,7 @@ export default [
 			b.setAttribute("href", "rel/");
 			out.push(readBase(doc));
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -739,7 +739,7 @@ export default [
 			const relBased = p.parseFromString('<base href="rel/"><a href="x">a</a>', "text/html");
 			const r = (d) => [d.URL, d.baseURI, d.querySelector("a").href, d.querySelector("img") && d.querySelector("img").src, d.querySelector("form") && d.querySelector("form").action];
 			return [r(plain), r(based), r(relBased)];
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -749,7 +749,7 @@ export default [
 			t.innerHTML = '<a href="x">a</a><img src="y"><form></form><base href="https://example.test/t/">';
 			const c = t.content;
 			return [c.baseURI, c.ownerDocument.URL, c.ownerDocument.baseURI, c.querySelector("a").href, c.querySelector("a").baseURI, c.querySelector("img").src, c.querySelector("form").action, c.querySelector("base").href, t.innerHTML];
-		})()`
+		})()`,
 	),
 
 	// adoption changes the node document, and with it the base URL
@@ -772,7 +772,7 @@ export default [
 			const back = [a.href, a.baseURI, a.getAttribute("href")];
 			a.remove();
 			return { before, after, back };
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -784,7 +784,7 @@ export default [
 			const imported = document.importNode(doc.body, true);
 			out.push(imported.querySelector("a").href, imported.querySelector("img").src, imported.querySelector("form").action, imported.innerHTML);
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -797,7 +797,7 @@ export default [
 			const r = (root) => [q(root, "a").href, q(root, "img").src, q(root, "form").action, q(root, "iframe").srcdoc, q(root, "iframe").sandbox.value, q(root, "script").src, q(root, "script").integrity, q(root, "script").nonce, root.innerHTML];
 			const shallow = q(d, "a").cloneNode();
 			return [r(d), r(c), shallow.href, shallow.outerHTML];
-		})()`
+		})()`,
 	),
 
 	// --- frames --------------------------------------------------------------
@@ -817,7 +817,7 @@ export default [
 			} finally {
 				f.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -833,7 +833,7 @@ export default [
 			} finally {
 				f.remove();
 			}
-		})`
+		})`,
 	),
 
 	// the about base URL is the creator's base URL *when the document was
@@ -867,7 +867,7 @@ export default [
 				f.remove();
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -887,7 +887,7 @@ export default [
 				f.remove();
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -906,7 +906,7 @@ export default [
 			} finally {
 				f.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -924,7 +924,7 @@ export default [
 			} finally {
 				f.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -941,7 +941,7 @@ export default [
 			} finally {
 				f.remove();
 			}
-		})`
+		})`,
 	),
 
 	differential(
@@ -958,7 +958,7 @@ export default [
 			} finally {
 				f.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	// --- the hyperlink decomposition -----------------------------------------
@@ -972,7 +972,7 @@ export default [
 				if (href !== null) a.setAttribute("href", href);
 				return [href, parts(a)];
 			});
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -984,7 +984,7 @@ export default [
 				if (href !== null) a.setAttribute("href", href);
 				return [href, parts(a)];
 			});
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -996,7 +996,7 @@ export default [
 				if (href !== null) a.setAttribute("href", href);
 				return [href, parts(a)];
 			});
-		})`
+		})`,
 	),
 
 	differential(
@@ -1008,7 +1008,7 @@ export default [
 				a.setAttribute("href", href);
 				return [href, parts(a)];
 			});
-		})`
+		})`,
 	),
 
 	...SETTERS.map(([part, values]) => setterTest("a", part, values)),
@@ -1040,7 +1040,7 @@ export default [
 			a.hostname = "other.test";
 			steps.push(a.getAttribute("href"));
 			return [steps, a.href, a.origin, a.outerHTML];
-		})()`
+		})()`,
 	),
 
 	// the host, hostname, port and pathname setters return early on a URL with
@@ -1061,7 +1061,7 @@ export default [
 				}
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// origin has no setter: silently ignored sloppy, a TypeError strict
@@ -1074,7 +1074,7 @@ export default [
 			let strict;
 			try { (() => { "use strict"; a.origin = "https://evil.test"; })(); strict = "no-throw"; } catch (e) { strict = e.name; }
 			return [a.origin, a.href, strict, Object.getOwnPropertyDescriptor(HTMLAnchorElement.prototype, "origin").set];
-		})()`
+		})()`,
 	),
 
 	// the other reflected attributes on a hyperlink are plain strings - ping in
@@ -1095,7 +1095,7 @@ export default [
 				out[tag] = [a.ping, a.getAttribute("ping"), a.rel, a.relList.length, a.download, a.hreflang, a.type, a.referrerPolicy, a.target, a.getAttribute("target")];
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// --- srcset and friends: reflected, never resolved ------------------------
@@ -1119,7 +1119,7 @@ export default [
 				out.push([v, img.srcset, img.getAttribute("srcset"), img.sizes, s.srcset, s.getAttribute("srcset"), s.sizes, l.imageSrcset, l.getAttribute("imagesrcset"), l.getAttribute("imageSrcset"), l.hasAttribute("imagesrcset"), l.imageSizes, p.srcset, l.outerHTML]);
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// --- the attributes scramjet strips from the document --------------------
@@ -1137,7 +1137,7 @@ export default [
 				out.push([tag, absent, e.integrity, e.getAttribute("integrity"), e.outerHTML, f.integrity, f.getAttributeNames()]);
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1157,7 +1157,7 @@ export default [
 			f.removeAttribute("credentialless");
 			out.push(f.credentialless, f.getAttributeNames());
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1172,7 +1172,7 @@ export default [
 			f.srcdoc = "";
 			out.push(f.srcdoc, f.hasAttribute("srcdoc"), f.getAttribute("srcdoc"));
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1203,7 +1203,7 @@ export default [
 			g.setAttribute("sandbox", "");
 			out.push(g.sandbox.length, g.sandbox.value, g.getAttribute("sandbox"));
 			return out;
-		})()`
+		})()`,
 	),
 
 	// ordinary token lists are left alone by the sandbox bookkeeping
@@ -1219,7 +1219,7 @@ export default [
 			const a = document.createElement("a");
 			a.relList.value = "noopener";
 			return [d.className, d.classList.value, l.rel, a.rel, a.getAttribute("rel")];
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1257,7 +1257,7 @@ export default [
 			const clone = p.cloneNode();
 			out.push([clone.nonce, clone.getAttribute("nonce")]);
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1273,7 +1273,7 @@ export default [
 			s.noModule = true;
 			out.push(img.getAttribute("ismap"), f.getAttribute("allowfullscreen"), s.getAttribute("defer"), s.getAttribute("nomodule"), s.outerHTML);
 			return out;
-		})()`
+		})()`,
 	),
 
 	// --- current source, which is the browser's pick rather than a mirror -----
@@ -1292,7 +1292,7 @@ export default [
 			} finally {
 				img.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1308,7 +1308,7 @@ export default [
 			} finally {
 				img.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1324,7 +1324,7 @@ export default [
 			} finally {
 				img.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1340,7 +1340,7 @@ export default [
 			} finally {
 				img.remove();
 			}
-		})`
+		})`,
 	),
 
 	differential(
@@ -1357,7 +1357,7 @@ export default [
 			} finally {
 				v.remove();
 			}
-		})()`
+		})()`,
 	),
 
 	// --- SVG href ------------------------------------------------------------
@@ -1377,7 +1377,7 @@ export default [
 				out[tag] = rows;
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1399,7 +1399,7 @@ export default [
 				];
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// which attribute a baseVal write lands on
@@ -1424,7 +1424,7 @@ export default [
 				out[tag] = [state(none), state(xl), state(modern), state(both)];
 			}
 			return out;
-		})()`
+		})()`,
 	),
 
 	// SVGAnimatedString is not only for URLs: className and an SVG a's target
@@ -1446,7 +1446,7 @@ export default [
 			r.className.baseVal = "r";
 			out.push(r.className.baseVal, r.getAttribute("class"));
 			return out;
-		})()`
+		})()`,
 	),
 
 	differential(
@@ -1456,7 +1456,7 @@ export default [
 			d.innerHTML = '<svg><a href="/sa" target="_top"><text>t</text></a><use href="#sym"/><use xlink:href="sprite.svg#s"/><image href="i.png"/><linearGradient id="g" href="#g0"/></svg>';
 			const q = (s) => d.querySelectorAll(s);
 			return [q("a")[0].href.baseVal, q("a")[0].target.baseVal, q("use")[0].href.baseVal, q("use")[1].href.baseVal, q("image")[0].href.baseVal, q("linearGradient")[0].href.baseVal, d.innerHTML];
-		})()`
+		})()`,
 	),
 
 	// --- descriptor shapes ---------------------------------------------------
@@ -1485,7 +1485,7 @@ export default [
 				if (!d) return [iface, key, "no-descriptor"];
 				return [iface, key, Object.keys(d), d.enumerable, d.configurable, d.writable, fn(d.get), fn(d.set), fn(d.value)];
 			});
-		})()`
+		})()`,
 	),
 
 	// brand checks: the getters throw the native TypeError on the wrong receiver
@@ -1522,7 +1522,7 @@ export default [
 			try { out.push(DOMTokenList.prototype.add.call({}, "x")); } catch (e) { out.push(e.name); }
 			try { out.push(HTMLImageElement.prototype.src); } catch (e) { out.push(e.name); }
 			return out;
-		})()`
+		})()`,
 	),
 
 	// reached through Reflect.get with a receiver, and off a subclass
@@ -1549,7 +1549,7 @@ export default [
 				Object.getOwnPropertyDescriptor(Node.prototype, "baseURI").get.call(a),
 				custom,
 			];
-		})()`
+		})()`,
 	),
 
 	// --- sanity: nothing handed back is the proxy's --------------------------

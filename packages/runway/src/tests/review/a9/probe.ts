@@ -19,7 +19,7 @@ const exports_default = [
 				out.errors.push({
 					m: e.message,
 					s: e.stack?.slice(0, 3000),
-				})
+				}),
 			);
 			page.on("console", (m) => {
 				if (m.type() === "error" || m.type() === "warning")
@@ -73,7 +73,7 @@ const exports_default = [
 			writeFileSync(
 				process.env.PROBE_OUT ??
 					scratch("/home/velzie/.cache/sjreview/scratch-a9/probe.json"),
-				JSON.stringify(out, null, 1)
+				JSON.stringify(out, null, 1),
 			);
 		},
 	}),
@@ -106,7 +106,7 @@ const timing = playwrightTest({
 			ok = true;
 		} catch {}
 		console.log(
-			`RV9TIME url=${url} ok=${ok} docResponse=${firstResp}ms sel=${Date.now() - t0}ms`
+			`RV9TIME url=${url} ok=${ok} docResponse=${firstResp}ms sel=${Date.now() - t0}ms`,
 		);
 	},
 });

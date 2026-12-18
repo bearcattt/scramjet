@@ -84,7 +84,7 @@ const T = (name: string, js: string) =>
 		}),
 		{
 			timeoutMs: 90000,
-		}
+		},
 	);
 
 export default [
@@ -102,7 +102,7 @@ export default [
 			const api = Comlink.wrap(sw.port);
 			return [await api.add(1, 1), await api.cb(Comlink.proxy((x) => x + 1))];
 		});
-	`
+	`,
 	),
 	T(
 		"rv20-lib-pdfjs",
@@ -117,7 +117,7 @@ export default [
 			await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
 			return [doc.numPages, tc.items.map((i) => i.str).join(""), c.width, !!doc._transport?.messageHandler];
 		}, 40000);
-	`
+	`,
 	),
 	T(
 		"rv20-lib-monaco",
@@ -134,7 +134,7 @@ export default [
 				const poll = setInterval(() => { const m = monaco.editor.getModelMarkers({ resource: model.uri }); if (m.length) { clearInterval(poll); res(m.map((x) => x.code + ":" + x.startLineNumber).sort()); } }, 250);
 			}, (e) => res("require error " + e));
 		}), 45000);
-	`
+	`,
 	),
 	T(
 		"rv20-lib-esbuild",
@@ -145,7 +145,7 @@ export default [
 			const r = await esbuild.transform("let x: number = 1; export default x", { loader: "ts", format: "cjs" });
 			return r.code.length > 10 && r.code.includes("x = 1");
 		}, 40000);
-	`
+	`,
 	),
 	T(
 		"rv20-lib-sqljs",
@@ -157,6 +157,6 @@ export default [
 			const r = await call({ id: 2, action: "exec", sql: "create table t(a); insert into t values (1),(2); select sum(a) as s from t;" });
 			return r.results ? r.results[0].values : r;
 		}, 30000);
-	`
+	`,
 	),
 ];

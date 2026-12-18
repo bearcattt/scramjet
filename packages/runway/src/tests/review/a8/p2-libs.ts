@@ -111,7 +111,7 @@ runTest(async () => {
 							"Content-Type": "application/javascript",
 						});
 						res.end(
-							`__mark('amd'); define([], function () { return "mod-loaded"; });`
+							`__mark('amd'); define([], function () { return "mod-loaded"; });`,
 						);
 					} else {
 						res.writeHead(404);
@@ -119,7 +119,7 @@ runTest(async () => {
 					}
 				});
 			},
-		})
+		}),
 	);
 }
 export default tests;

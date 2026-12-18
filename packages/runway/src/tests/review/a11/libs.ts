@@ -61,7 +61,7 @@ function appTest(props: {
 							"Content-Type": "application/javascript",
 						});
 						res.end(
-							`window.__ext=(window.__ext||[]);window.__ext.push(${JSON.stringify(path)});`
+							`window.__ext=(window.__ext||[]);window.__ext.push(${JSON.stringify(path)});`,
 						);
 						return;
 					}
@@ -81,7 +81,7 @@ function appTest(props: {
 							r.status ?? 200,
 							r.headers ?? {
 								"Content-Type": "text/html",
-							}
+							},
 						);
 						res.end(r.body);
 					});

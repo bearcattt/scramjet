@@ -14,7 +14,7 @@ export default [
 				});
 				if (req.url!.startsWith("/child"))
 					res.end(
-						`<!DOCTYPE html><body>child<script>window.__child = location.href; window.__sw = typeof navigator.serviceWorker;</script></body>`
+						`<!DOCTYPE html><body>child<script>window.__child = location.href; window.__sw = typeof navigator.serviceWorker;</script></body>`,
 					);
 				else if (req.url === "/data.txt") res.end("data");
 				else
@@ -35,7 +35,7 @@ document.getElementById("b").onclick = () => {
 			const errs: string[] = [];
 			const watch = (p: any) =>
 				p.on("pageerror", (e: Error) =>
-					errs.push("pageerror[" + p.url().slice(0, 40) + "]: " + e.message)
+					errs.push("pageerror[" + p.url().slice(0, 40) + "]: " + e.message),
 				);
 			watch(page);
 			page.context().on("page", watch);
@@ -49,7 +49,7 @@ document.getElementById("b").onclick = () => {
 				scratch("/home/velzie/.cache/sjreview/scratch-a8/p2/popup-") +
 					(process.cwd().includes("/dev/") ? "dev" : "main") +
 					".txt",
-				out + "\n" + errs.join("\n")
+				out + "\n" + errs.join("\n"),
 			);
 			server.close();
 		},

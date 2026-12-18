@@ -23,7 +23,7 @@ describe("render DOM parsed with htmlparser2", () => {
 		it("should handle double quotes within single quoted attributes properly", () => {
 			const markup = "<hr class='an \"edge\" case' />";
 			expect(html(markup)).toStrictEqual(
-				'<hr class="an &quot;edge&quot; case">'
+				'<hr class="an &quot;edge&quot; case">',
 			);
 		});
 
@@ -34,7 +34,7 @@ describe("render DOM parsed with htmlparser2", () => {
 			// well (checked in Chrome 149), and this has to match the browser
 			// it runs in
 			expect(html(markup)).toStrictEqual(
-				'<a href="a &lt; b &quot; &amp; c">&amp; " &lt; &gt;</a>'
+				'<a href="a &lt; b &quot; &amp; c">&amp; " &lt; &gt;</a>',
 			);
 		});
 
@@ -55,7 +55,7 @@ describe("render DOM parsed with htmlparser2", () => {
 		it("should retain encoded HTML content within attributes", () => {
 			const markup = '<hr class="cheerio &amp; node = happy parsing" />';
 			expect(html(markup)).toStrictEqual(
-				'<hr class="cheerio &amp; node = happy parsing">'
+				'<hr class="cheerio &amp; node = happy parsing">',
 			);
 		});
 
@@ -89,7 +89,7 @@ describe("render DOM parsed with htmlparser2", () => {
 		it("should preserve multiple hyphens in data attributes", () => {
 			const markup = '<div data-foo-bar-baz="value"></div>';
 			expect(html(markup)).toStrictEqual(
-				'<div data-foo-bar-baz="value"></div>'
+				'<div data-foo-bar-baz="value"></div>',
 			);
 		});
 
@@ -134,7 +134,7 @@ describe("render DOM parsed with htmlparser2", () => {
 		it("should fix-up bad nesting in SVG in HTML mode", () => {
 			const markup = '<svg><g><image href="x.png"></svg>';
 			expect(html(markup)).toStrictEqual(
-				'<svg><g><image href="x.png"></image></g></svg>'
+				'<svg><g><image href="x.png"></image></g></svg>',
 			);
 		});
 
@@ -145,7 +145,8 @@ describe("render DOM parsed with htmlparser2", () => {
 		});
 
 		it("should handle mixed-case SVG content in HTML mode", () => {
-			const markup = '<svg viewBox="0 0 8 8"><radialGradient></radialGradient></svg>';
+			const markup =
+				'<svg viewBox="0 0 8 8"><radialGradient></radialGradient></svg>';
 			expect(html(markup)).toStrictEqual(markup);
 		});
 
@@ -163,7 +164,7 @@ describe("render DOM parsed with htmlparser2", () => {
 		it("should encode double quotes in attribute", () => {
 			const markup = `<img src="/" alt='title" onerror="alert(1)" label="x'>`;
 			expect(html(markup)).toStrictEqual(
-				'<img src="/" alt="title&quot; onerror=&quot;alert(1)&quot; label=&quot;x">'
+				'<img src="/" alt="title&quot; onerror=&quot;alert(1)&quot; label=&quot;x">',
 			);
 		});
 	});
@@ -198,7 +199,7 @@ describe("render DOM parsed with htmlparser2", () => {
 
 		it("should encode entities in otherwise special tags", () => {
 			expect(xml('<script>"<br/>"</script>')).toStrictEqual(
-				"<script>&quot;<br/>&quot;</script>"
+				"<script>&quot;<br/>&quot;</script>",
 			);
 		});
 
@@ -210,7 +211,7 @@ describe("render DOM parsed with htmlparser2", () => {
 			(rect.attribs as Record<string, unknown>).height = 24;
 
 			expect(render(root, true)).toStrictEqual(
-				'<svg><rect width="42" height="24"/></svg>'
+				'<svg><rect width="42" height="24"/></svg>',
 			);
 		});
 	});
@@ -228,7 +229,7 @@ describe("escaping", () => {
 
 	it("escapes nbsp in HTML text and attributes", () => {
 		expect(html("<p a='\u00a0\"'>\u00a0<></p>")).toBe(
-			'<p a="&nbsp;&quot;">&nbsp;&lt;&gt;</p>'
+			'<p a="&nbsp;&quot;">&nbsp;&lt;&gt;</p>',
 		);
 	});
 });

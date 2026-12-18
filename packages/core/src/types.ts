@@ -64,8 +64,8 @@ export interface ScramjetConfig {
 		rewritefn: string;
 		metafn: string;
 		pushsourcemapfn: string;
-	/** Records an inline event handler as a host callback entry. */
-	entryfn: string;
+		/** Records an inline event handler as a host callback entry. */
+		entryfn: string;
 		registerrealmfn: string;
 		standinfn: string;
 		trysetfn: string;
@@ -81,10 +81,8 @@ export interface ScramjetConfig {
 /**
  * The config for Scramjet initialization.
  */
-export interface ScramjetInitConfig extends Omit<
-	ScramjetConfig,
-	"codec" | "flags"
-> {
+export interface ScramjetInitConfig
+	extends Omit<ScramjetConfig, "codec" | "flags"> {
 	flags: Partial<ScramjetFlags>;
 	codec: {
 		encode: (url: string) => string;
