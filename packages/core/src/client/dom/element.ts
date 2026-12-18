@@ -105,7 +105,7 @@ export default function (client: ScramjetClient, _self: Self) {
 				// a namespace-less lookup can still be answered by a mirror, which
 				// carries no namespace and a name the native would never match
 				if (namespace) return null;
-				const mirror = attrs.strippedNode(this, localName);
+				const mirror = attrs.strippedNode(this, localName, true);
 
 				return mirror ? attrs.visibleValue(mirror) : null;
 			}
@@ -257,7 +257,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			// a rule that strips the attribute outright (`nonce`, `sandbox`)
 			// leaves only the mirror, which carries no namespace - so a
 			// namespace-less removal has to find it by name
-			if (namespace === null && attrs.strippedNode(this, localName)) {
+			if (namespace === null && attrs.strippedNode(this, localName, true)) {
 				attrs.remove(this, localName);
 			}
 		}
@@ -314,7 +314,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			const node = super.getAttributeNodeNS(namespace, localName);
 			if (node) return !isInternalAttribute(attrs.attrName(node));
 
-			return namespace ? false : !!attrs.strippedNode(this, localName);
+			return namespace ? false : !!attrs.strippedNode(this, localName, true);
 		}
 
 		@Arguments("DOMString")
@@ -335,7 +335,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			const node = super.getAttributeNodeNS(namespace, localName);
 			if (node) return isInternalAttribute(attrs.attrName(node)) ? null : node;
 
-			return namespace ? null : attrs.strippedNode(this, localName);
+			return namespace ? null : attrs.strippedNode(this, localName, true);
 		}
 
 		@Arguments("Attr")

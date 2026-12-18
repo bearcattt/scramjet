@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import http from "http";
 import fs from "fs";
 import path from "path";
@@ -5,9 +6,9 @@ import type { AddressInfo } from "node:net";
 import type { Frame, Page } from "playwright";
 import { playwrightTest } from "../../../testcommon.ts";
 
-export const APPS = "/home/velzie/.cache/sjreview/scratch-a3/apps";
+export const APPS = scratch("/home/velzie/.cache/sjreview/scratch-a3/apps");
 const OUT =
-	"/home/velzie/.cache/sjreview/scratch-a3/apps-results/" +
+	scratch("/home/velzie/.cache/sjreview/scratch-a3/apps-results/") +
 	(process.cwd().includes("/sjreview/main/") ? "main" : "dev");
 
 const MIME: Record<string, string> = {

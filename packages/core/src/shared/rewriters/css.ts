@@ -44,6 +44,17 @@ function handleCss(
 		/@import\s+((?i:url)\s*?\(.{0,9999}?\)|['"].{0,9999}?['"]|.{0,9999}?)($|\s|;)/gm;
 	css = String(css);
 	if (!cssMayHoldUrl(css)) return css;
+
+	// comments are not stylesheet text: a url() or @import inside one is prose,
+	// and rewriting it wrote a proxy URL into a comment. Each comment is held
+	// aside and put back untouched.
+	const comments: string[] = [];
+	css = css.replace(/\/\*[\s\S]*?\*\//g, (comment) => {
+		comments[comments.length] = comment;
+
+		return `\u0000${comments.length - 1}\u0000`;
+	});
+
 	css = css.replace(
 		urlRegex,
 		(
@@ -90,6 +101,11 @@ function handleCss(
 		// `$` in it would be read as a replacement pattern
 		return match.replace(importStatement, () => rewritten);
 	});
+
+	// put the comments back
+	for (let i = 0; i < comments.length; i++) {
+		css = css.split(`\u0000${i}\u0000`).join(comments[i]);
+	}
 
 	return css;
 }

@@ -396,11 +396,15 @@ export function rewriteRequestHeaders(
 	if (parsed.referrer) headers.set("Referer", parsed.referrer);
 
 	const sameSiteContext = computeSameSiteContext(request, parsed, initiator);
-	const cookies = handler.context.cookieJar.getCookies(
-		parsed.url,
-		false,
-		sameSiteContext
-	);
+	// `credentials: "omit"` means what it says: no cookie goes to the
+	// destination, whatever the jar holds for it
+	const cookies = parsed.fetchCredentialsOmit
+		? ""
+		: handler.context.cookieJar.getCookies(
+				parsed.url,
+				false,
+				sameSiteContext
+			);
 
 	if (cookies.length) {
 		headers.set("Cookie", cookies);

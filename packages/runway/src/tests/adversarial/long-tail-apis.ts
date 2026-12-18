@@ -58,7 +58,9 @@ export default [
 	),
 	probe(
 		"performance-navigation-tojson-name",
-		`(() => performance.getEntriesByType("navigation")[0].toJSON().name)()`
+		// the harness appends a random #runway_token to the URL, and the two
+		// harnesses never share one - strip it or this compares two runs
+		`(() => performance.getEntriesByType("navigation")[0].toJSON().name.replace(/#runway_token=.*$/, ""))()`
 	),
 	probe(
 		"performance-getentriesbyname-author-url",

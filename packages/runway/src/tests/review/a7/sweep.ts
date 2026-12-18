@@ -1,7 +1,8 @@
+import { scratch } from "../scratch.ts";
 import { playwrightTest } from "../../../testcommon.ts";
 
 const BUILD = import.meta.url.includes("/sjreview/dev/") ? "dev" : "main";
-const SHOTS = `/home/velzie/.cache/sjreview/scratch-a7/shots/${BUILD}/`;
+const SHOTS = scratch(`/home/velzie/.cache/sjreview/scratch-a7/shots/${BUILD}/`);
 
 // [name, url, key selector (optional), interaction]
 type Site = [string, string, string?, string?];

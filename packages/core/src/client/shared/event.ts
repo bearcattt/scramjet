@@ -9,6 +9,7 @@ import {
 	Object_defineProperty,
 	Object_getOwnPropertyDescriptor,
 	Object_getOwnPropertyNames,
+	Object_getPrototypeOf,
 	Object_hasOwn,
 	Object_keys,
 	Reflect_apply,
@@ -232,6 +233,24 @@ export default function (client: ScramjetClient, self: Self) {
 		return event;
 	};
 
+	/**
+	 * The realm `callback` was created in, from its prototype chain - each
+	 * realm's `Function.prototype` is registered when its client is, and a
+	 * bound function keeps its target's prototype.
+	 */
+	const realmOf = (callback: object): ScramjetClient | null => {
+		for (
+			let proto = Object_getPrototypeOf(callback);
+			proto;
+			proto = Object_getPrototypeOf(proto)
+		) {
+			const realm = client.box.functionPrototypes.get(proto);
+			if (realm) return realm;
+		}
+
+		return null;
+	};
+
 	function wraplistener(listener: (...args: any) => any) {
 		return new Proxy(listener, {
 			apply(target, that, args) {
@@ -239,7 +258,17 @@ export default function (client: ScramjetClient, self: Self) {
 				if (event === DROP) return;
 				args[0] = event;
 
-				return Reflect_apply(target, that, args);
+				// the browser invoking this listener is a host callback: it
+				// starts a new entry settings object, the listener's own realm
+				const entries = client.box.entries;
+				const realm = realmOf(target);
+				const depth = entries.length;
+				if (realm) entries[depth] = realm;
+				try {
+					return Reflect_apply(target, that, args);
+				} finally {
+					entries.length = depth;
+				}
 			},
 		});
 	}

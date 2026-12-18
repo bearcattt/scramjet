@@ -94,6 +94,8 @@ export const encodeURIComponent = globalThis.encodeURIComponent;
 // of the well-known `[Symbol.iterator]` member `Iterable<T>` asks for
 export const Symbol_iterator: typeof Symbol.iterator =
 	globalThis.Symbol.iterator;
+export const Symbol_toStringTag: typeof Symbol.toStringTag =
+	globalThis.Symbol.toStringTag;
 /**
  * `OrdinaryHasInstance`, as `Function.prototype[Symbol.hasInstance]` exposes
  * it. Called directly rather than through `instanceof`, which consults the
@@ -109,6 +111,10 @@ export const Object_values = globalThis.Object.values;
 export const Object_entries = globalThis.Object.entries;
 export const Object_hasOwn = globalThis.Object.hasOwn;
 export const Object_getOwnPropertyNames = globalThis.Object.getOwnPropertyNames;
+export const Object_prototype_toString = globalThis.Object.prototype.toString;
+export const Object_toString = Function_prototype_call.bind(
+	Object_prototype_toString
+);
 export const Object_getOwnPropertyDescriptor =
 	globalThis.Object.getOwnPropertyDescriptor;
 export const Object_getOwnPropertyDescriptors =
@@ -581,7 +587,7 @@ export function makeWrap<T extends object>(source: T): Wrapped<T> {
 	 * builtin is non-writable and non-configurable, so a Proxy's `get` would
 	 * have to hand back the page's own.
 	 */
-	function wrapConstructor(ctor: Function) {
+	function wrapConstructor(ctor: (...args: any[]) => any) {
 		const construct = Reflect.construct;
 		const apply = Reflect.apply;
 		const wrapper = function (this: unknown, ...args: unknown[]) {

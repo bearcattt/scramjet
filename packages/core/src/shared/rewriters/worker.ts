@@ -1,7 +1,11 @@
 import { flagEnabled, ScramjetContext } from "@/shared";
 import { rewriteJs } from "@rewriters/js";
 import { URLMeta } from "@rewriters/url";
-import { TextDecoder_decode } from "@/shared/snapshot";
+import {
+	String_indexOf,
+	String_substring,
+	TextDecoder_decode,
+} from "@/shared/snapshot";
 import { base64Encode } from "@/shared/util";
 
 export function rewriteWorkers(
@@ -27,8 +31,20 @@ export function rewriteWorkers(
 	}
 
 	if (flagEnabled("encapsulateWorkers", context)) {
-		// TODO: check if there's already a sourceURL/sourcemap before appending another?
-		rewritten += `//# sourceURL=${url}`;
+		// The page's own sourceURL is its debugging name and a sourceMappingURL
+		// has to stay the last comment or its map is not found - either way,
+		// appending ours would take something away. Only the tail can hold a
+		// source comment, so a bounded look is enough.
+		const tail =
+			rewritten.length > 2048
+				? String_substring(rewritten, rewritten.length - 2048)
+				: rewritten;
+		if (
+			String_indexOf(tail, "sourceURL=") === -1 &&
+			String_indexOf(tail, "sourceMappingURL=") === -1
+		) {
+			rewritten += `\n//# sourceURL=${url}`;
+		}
 		str += script(b64(rewritten as string));
 	} else {
 		str += rewritten;

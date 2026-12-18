@@ -6,8 +6,10 @@ import {
 	Array_includes,
 } from "@/shared/snapshot";
 
-export const enabled = (client: ScramjetClient) =>
-	client.flagEnabled("captureErrors");
+// The rewriter emits `$scramerr(...)` calls whatever this flag says, so the
+// global has to exist in every realm. The flag only decides whether it says
+// anything.
+export const enabled = (_client: ScramjetClient) => true;
 export function argdbg(arg, recurse = []) {
 	switch (typeof arg) {
 		case "string":
@@ -36,8 +38,9 @@ export default function (client: ScramjetClient, self: GlobalThis) {
 	// taken once, before page code can replace it
 	// eslint-disable-next-line scramjet-core/no-globals
 	const warn = console.warn;
+	const capture = client.flagEnabled("captureErrors");
 	self.$scramerr = function scramerr(e) {
-		warn("CAUGHT ERROR", e);
+		if (capture) warn("CAUGHT ERROR", e);
 	};
 
 	self.$scramdbg = function scramdbg(args, t) {

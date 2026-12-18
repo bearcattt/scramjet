@@ -3,6 +3,11 @@
 import { RpcHelper } from "@mercuryworkshop/rpc";
 import type { Controllerbound, SWbound } from "./types";
 import type { RawHeaders } from "@mercuryworkshop/proxy-transports";
+import {
+	CHUNKED_STREAM,
+	isChunkedStream,
+	streamOfChunked,
+} from "./streamfallback";
 
 function makeId(): string {
 	return Math.random().toString(36).substring(2, 10);
@@ -45,7 +50,7 @@ class ControllerReference {
 	constructor(
 		public prefix: string,
 		public id: string,
-		port: MessagePort
+		port: MessagePort,
 	) {
 		this.rpc = new RpcHelper(
 			{
@@ -77,7 +82,7 @@ class ControllerReference {
 								new Promise<string>((resolve) => {
 									// Resolve with the id so we know which client replied.
 									cookieResolvers[id] = () => resolve(id);
-								})
+								}),
 							);
 						}
 					}
@@ -92,13 +97,13 @@ class ControllerReference {
 							timeoutId = setTimeout(() => {
 								if (!responded) {
 									const pending = ids.filter(
-										(id) => cookieResolvers[id] !== undefined
+										(id) => cookieResolvers[id] !== undefined,
 									);
 									console.error(
 										"timed out waiting for set cookie response (deadlock?): " +
 											`cookies=${cookies.length} clients=${clients.length} ` +
 											`pending=${pending.length}/${ids.length} ` +
-											`clientUrls=${clients.map((c) => c.url).join(",")}`
+											`clientUrls=${clients.map((c) => c.url).join(",")}`,
 									);
 								}
 								resolve();
@@ -130,7 +135,7 @@ class ControllerReference {
 			"tabchannel-" + id,
 			(data, transfer) => {
 				port.postMessage(data, transfer);
-			}
+			},
 		);
 		port.onmessage = (e: MessageEvent) => {
 			this.rpc.recieve(e.data);
@@ -195,7 +200,7 @@ async function rememberPrefix(prefix: string) {
 			PREFIX_KEY,
 			new Response(JSON.stringify(knownPrefixes), {
 				headers: { "content-type": "application/json" },
-			})
+			}),
 		);
 	} catch (e) {
 		console.error("failed to store controller prefix", e);
@@ -244,7 +249,7 @@ function tabIdFromPath(pathname: string): string | null {
 }
 
 async function findTabForPath(
-	pathname: string
+	pathname: string,
 ): Promise<ControllerReference | undefined> {
 	const tab = tabs.find((tab) => pathname.startsWith(tab.prefix));
 	if (tab) return tab;
@@ -311,7 +316,7 @@ export async function route(event: FetchEvent): Promise<Response> {
 		if (!tab) {
 			return new Response(
 				"Proxy controller for this page is gone; reload the proxy page.",
-				{ status: 503, headers: { "content-type": "text/plain" } }
+				{ status: 503, headers: { "content-type": "text/plain" } },
 			);
 		}
 		const client = await clients.get(event.clientId);
@@ -367,10 +372,16 @@ export async function route(event: FetchEvent): Promise<Response> {
 			requestBody instanceof ReadableStream ||
 				requestBody instanceof ArrayBuffer
 				? [requestBody]
-				: undefined
+				: undefined,
 		);
 
-		return new Response(response.body, {
+		// Where the stream couldn't be transferred, the controller sent a port instead — rebuild the
+		// stream from it so Response gets exactly what it gets everywhere else.
+		const body = isChunkedStream(response.body)
+			? streamOfChunked(response.body[CHUNKED_STREAM])
+			: response.body;
+
+		return new Response(body, {
 			status: response.status,
 			statusText: response.statusText,
 			headers: response.headers,

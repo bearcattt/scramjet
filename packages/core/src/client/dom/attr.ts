@@ -315,7 +315,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			const element = ownerOf(map);
 			if (!element || namespace) return null;
 
-			return attrs.strippedNode(element, localName);
+			return attrs.strippedNode(element, localName, true);
 		}
 
 		@Arguments("Attr")

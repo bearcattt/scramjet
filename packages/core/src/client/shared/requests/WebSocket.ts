@@ -361,6 +361,12 @@ export default function (client: ScramjetClient, self: Self) {
 	const socketmap = client.box.socketmap;
 
 	client.Intercept(class extends WebSocket {
+		// The page never holds a real WebSocket: it holds an EventTarget
+		// wearing this prototype, and every member is answered from the
+		// socket map. The framework's automatic receiver check would call a
+		// native getter on it and throw "Illegal invocation" for every one.
+		static skipBrandCheck = true;
+
 		@Constructor("USVString", "optional (DOMString or sequence<DOMString>)")
 		static konstructor(url: string, protocols: string | string[] = []) {
 			// steps 1-6: a URL that cannot be a socket's is a SyntaxError here,

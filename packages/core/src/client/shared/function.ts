@@ -5,7 +5,8 @@ import { String } from "@/shared/snapshot";
 
 function rewriteFunction<T extends string, U extends "construct" | "apply">(
 	ctx: ProxyCtx<T, U>,
-	client: ScramjetClient
+	client: ScramjetClient,
+	evaluate: (code: string) => any
 ) {
 	// CreateDynamicFunction converts arguments before the host CSP check, but
 	// parses them afterwards. Letting the native constructor parse first would
@@ -32,23 +33,28 @@ function rewriteFunction<T extends string, U extends "construct" | "apply">(
 		false,
 		client
 	);
-	ctx.return(ctx.fn(content)());
+	// Always evaluated with the plain Function, whichever flavor's
+	// constructor was called: with the flavor's own constructor the body
+	// would be a generator (or async) function, and calling it would hand the
+	// page a generator object instead of the function it asked for.
+	ctx.return(evaluate(content as string)());
 }
 
 export default function (client: ScramjetClient, _self: Self) {
+	const nWindow = new client.native.window(client.global);
+	const RawFunction = nWindow.eval("(function () {})").constructor;
+
 	const handler: Proxy = {
 		apply(ctx: ProxyCtx) {
-			rewriteFunction(ctx, client);
+			rewriteFunction(ctx, client, RawFunction);
 		},
 		construct(ctx) {
-			rewriteFunction(ctx, client);
+			rewriteFunction(ctx, client, RawFunction);
 		},
 	};
 
 	client.Proxy("Function", handler);
 
-	const nWindow = new client.native.window(client.global);
-	const RawFunction = nWindow.eval("(function () {})").constructor;
 	const RawAsyncFunction = nWindow.eval("(async function () {})").constructor;
 	const RawGeneratorFunction = nWindow.eval("(function* () {})").constructor;
 	const RawAsyncGeneratorFunction = nWindow.eval(

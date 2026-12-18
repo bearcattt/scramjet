@@ -1,7 +1,8 @@
+import { scratch } from "../scratch.ts";
 import fs from "node:fs";
 import { serverTest, type Test } from "../../../testcommon.ts";
 
-const B = "/home/velzie/.cache/sjreview/scratch-a8/bundles/";
+const B = scratch("/home/velzie/.cache/sjreview/scratch-a8/bundles/");
 const PRE = `
 window.__log = []; window.__errs = [];
 window.__expect = location.href;

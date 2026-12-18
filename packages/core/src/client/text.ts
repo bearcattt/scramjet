@@ -33,7 +33,11 @@
  */
 
 import type { ScramjetClient } from "@client/index";
-import { HTML_NAMESPACE, SCRIPT_SOURCE_ATTRIBUTE } from "@client/attributes";
+import {
+	HTML_NAMESPACE,
+	SCRIPT_SOURCE_ATTRIBUTE,
+	STYLE_SOURCE_ATTRIBUTE,
+} from "@client/attributes";
 import {
 	getScriptBlockTypeString,
 	isModuleScriptType,
@@ -285,8 +289,18 @@ export class TextLayer {
 			return this.rawData(node);
 		}
 
-		// a style has nowhere to keep its source, so the un-rewriter is what
-		// recovers a stylesheet that came down in the markup
+		// the HTML rewriter keeps a stylesheet's source beside it, the way it
+		// does a script's
+		const encoded = this.attrs.raw.get(owner, STYLE_SOURCE_ATTRIBUTE);
+		if (encoded !== null) {
+			const children = this.textChildren(owner);
+			if (children.length === 1 && children[0] === node) {
+				return base64Decode(encoded);
+			}
+		}
+
+		// one written by the page since has no mirror - the un-rewriter is
+		// what recovers those
 		return unrewriteCss(this.rawData(node), this.client.context);
 	}
 
@@ -301,18 +315,21 @@ export class TextLayer {
 
 	/** Record the script source alongside the element, the way the parser does. */
 	private recordSource(element: Element, text: string) {
-		if (this.kind(element) !== "script") return;
+		const kind = this.kind(element);
+		if (kind === null) return;
+		const attribute =
+			kind === "script" ? SCRIPT_SOURCE_ATTRIBUTE : STYLE_SOURCE_ATTRIBUTE;
 
 		if (this.rewriterFor(element)) {
 			this.attrs.raw.set(
 				element,
-				SCRIPT_SOURCE_ATTRIBUTE,
+				attribute,
 				bytesToBase64(TextEncoder_encode(text))
 			);
 		} else {
 			// the text is not rewritten, so there is nothing to recover and a
 			// stale attribute would answer for it forever
-			this.attrs.raw.remove(element, SCRIPT_SOURCE_ATTRIBUTE);
+			this.attrs.raw.remove(element, attribute);
 		}
 	}
 
@@ -382,6 +399,13 @@ export class TextLayer {
 			const text = this.data(children[i]);
 			if (!endsAtRule(text)) return false;
 			texts[i] = text;
+		}
+
+		// the page has taken over the sheet, so the parser's whole-element
+		// source no longer describes it
+		if (children.length > 0) {
+			const owner = this.parent(children[0]);
+			if (owner) this.attrs.raw.remove(owner, STYLE_SOURCE_ATTRIBUTE);
 		}
 
 		const memo = this.client.box.styleTextRewrites;
@@ -458,9 +482,17 @@ export class TextLayer {
 		// answers for it
 		this.recordSource(element, text);
 
+		// replace-all keeps the first Text child and removes the rest, so the
+		// removed ones have left the element by the time this returns
+		const old = this.textChildren(element);
+		const oldSources: (string | undefined)[] = [];
+		for (let i = 0; i < old.length; i++) oldSources[i] = this.sources.get(old[i]);
+
 		new this.client.native.Node(element).textContent = rewrite
 			? rewrite(text)
 			: text;
+
+		for (let i = 0; i < old.length; i++) this.release(old[i], oldSources[i]);
 
 		const child = this.firstChild(element);
 		if (child) this.sources.set(child as CharacterData, text);
@@ -500,6 +532,54 @@ export class TextLayer {
 	 *
 	 * https://dom.spec.whatwg.org/#dom-node-normalize
 	 */
+	/**
+	 * Hand a Text that has just left a script or a style back its own page
+	 * data: outside, it is text like any other, and the document should hold
+	 * what the page reads. `source` is its record, read before the map entry
+	 * was dropped.
+	 */
+	private release(node: CharacterData, source: string | undefined): void {
+		if (source === undefined) return;
+		const owner = this.parent(node);
+		if (owner && this.kind(owner) !== null) return;
+
+		if (this.rawData(node) !== source) this.writeData(node, source);
+	}
+
+	/** Whether `element`'s text is the rewritten kind. */
+	isRewritten(element: Element): boolean {
+		return this.rewriterFor(element) !== null;
+	}
+
+	/**
+	 * The Text children of `element` and their records, for
+	 * {@link releaseLeft} after a native replace-all - which keeps the first
+	 * Text child and removes the rest.
+	 */
+	textChildrenSnapshot(
+		element: Element
+	): { node: CharacterData; source: string | undefined }[] {
+		const children = this.textChildren(element);
+		const out: { node: CharacterData; source: string | undefined }[] = [];
+		for (let i = 0; i < children.length; i++) {
+			out[i] = { node: children[i], source: this.sources.get(children[i]) };
+		}
+
+		return out;
+	}
+
+	/** Hand back page data to every node of a snapshot that left `element`. */
+	releaseLeft(
+		element: Element,
+		snapshot: { node: CharacterData; source: string | undefined }[]
+	): void {
+		for (let i = 0; i < snapshot.length; i++) {
+			const { node, source } = snapshot[i];
+			if (this.parent(node) === element) continue;
+			this.release(node, source);
+		}
+	}
+
 	normalizeChildren(element: Element): void {
 		this.adopt(element);
 		const nElement = new this.client.native.Node(element);
@@ -516,16 +596,20 @@ export class TextLayer {
 			const node = child as CharacterData;
 			let merged = this.data(node);
 			if (merged === "") {
+				const own = this.sources.get(node);
 				this.sources.delete(node);
 				nElement.removeChild(node);
+				this.release(node, own);
 				child = next;
 				continue;
 			}
 			while (next && this.type(next) === TEXT_NODE) {
 				const following = this.nextSibling(next);
 				merged += this.data(next as CharacterData);
+				const own = this.sources.get(next as CharacterData);
 				this.sources.delete(next as CharacterData);
 				nElement.removeChild(next);
+				this.release(next as CharacterData, own);
 				next = following;
 			}
 			this.sources.set(node, merged);
@@ -789,6 +873,8 @@ export class TextLayer {
 		const nElement = new this.client.native.Node(element);
 		if (!nElement.isConnected) return;
 
+		// a probe node, inserted and removed: the insertion prepares the script
+		// with the program already in place, where a data write would not
 		const probe = this.createText(element, "");
 		nElement.appendChild(probe);
 		nElement.removeChild(probe);
@@ -811,7 +897,8 @@ export class TextLayer {
 	 */
 	private insertion(
 		parent: Node | null,
-		nodes: readonly unknown[]
+		nodes: readonly unknown[],
+		prepare = true
 	): InsertionCommit | null {
 		const target = this.asElement(parent);
 		const into = target ? this.kind(target) : null;
@@ -877,7 +964,9 @@ export class TextLayer {
 				// above put back
 				if (into && target) {
 					this.sync(target);
-					if (blanked.length > 0) this.reprepare(target);
+					// a move is not an insertion: the spec runs no insertion
+					// steps for it, so a script it moves must not be prepared
+					if (blanked.length > 0 && prepare) this.reprepare(target);
 				}
 			},
 			undo: () => {
@@ -899,9 +988,10 @@ export class TextLayer {
 	around<T>(
 		parent: Node | null,
 		nodes: readonly unknown[],
-		insert: () => T
+		insert: () => T,
+		prepare = true
 	): T {
-		const commit = this.insertion(parent, nodes);
+		const commit = this.insertion(parent, nodes, prepare);
 		if (!commit) return insert();
 
 		let result: T;

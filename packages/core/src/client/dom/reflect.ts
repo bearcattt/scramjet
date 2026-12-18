@@ -28,10 +28,13 @@ import { frozenBaseUrl, unrewriteUrl } from "@rewriters/url";
 import { XLINK_NAMESPACE } from "@client/attributes";
 import { nodeClient, trustedString } from "@client/trustedtypes";
 import {
+	Array_includes,
 	String,
 	String_startsWith,
+	String_trim,
 	_URL,
 	Reflect_apply,
+	_WeakMap,
 	drain,
 } from "@/shared/snapshot";
 
@@ -210,9 +213,18 @@ export default function (client: ScramjetClient, self: Self) {
 	 *
 	 * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
 	 */
-	const reflectSubmitTarget = (element: Element, attribute: string): string => {
+	const reflectSubmitTarget = (
+		element: Element,
+		attribute: string,
+		// a form's `action` keeps the document's fragment for a whitespace-only
+		// value, because Blink hands it to its URL completion as the document's
+		// URL; a button's `formAction` parses it and loses the fragment. Both
+		// are Chrome, so both are mirrored.
+		keepFragment = false
+	): string => {
 		const value = attrs.get(element, attribute);
 		if (value === null || value === "") return documentURL(element);
+		if (keepFragment && String_trim(value) === "") return documentURL(element);
 
 		return resolve(element, value);
 	};
@@ -774,7 +786,7 @@ export default function (client: ScramjetClient, self: Self) {
 		get action(): string {
 			void super.method;
 
-			return reflectSubmitTarget(this, "action");
+			return reflectSubmitTarget(this, "action", true);
 		}
 
 		@Type("USVString")
@@ -1004,12 +1016,33 @@ export default function (client: ScramjetClient, self: Self) {
 	 * element's URL, which is its href content attribute parsed against its
 	 * document, or null when there is no href or it does not parse.
 	 */
+	/**
+	 * The parsed hyperlink URL, kept per element: sites read the decomposition
+	 * members in a run (`a.host`, then `a.origin`, then `a.pathname`), and each
+	 * of those is a parse of the same string against the same base. The cache
+	 * entry is keyed by both, so a changed href or base is a miss.
+	 *
+	 * The returned URL is the cached one and must be read, never written -
+	 * {@link setPart} takes its own copy before it mutates.
+	 */
+	const hyperlinkURLs = new _WeakMap<Element, { raw: string; base: string; url: URL }>();
 	const hyperlinkURL = (element: Element): URL | null => {
 		const href = attrs.get(element, "href");
-		if (href === null) return null;
+		if (href === null) {
+			hyperlinkURLs.delete(element);
+
+			return null;
+		}
+
+		const base = baseURL(element);
+		const cached = hyperlinkURLs.get(element);
+		if (cached && cached.raw === href && cached.base === base) return cached.url;
 
 		try {
-			return new _URL(href, baseURL(element));
+			const url = new _URL(href, base);
+			hyperlinkURLs.set(element, { raw: href, base, url });
+
+			return url;
 		} catch {
 			return null;
 		}
@@ -1050,6 +1083,61 @@ export default function (client: ScramjetClient, self: Self) {
 		| "search"
 		| "hash";
 
+	/** The schemes the URL standard calls special - all of them have a host. */
+	const SPECIAL_SCHEMES = [
+		"ftp:",
+		"file:",
+		"http:",
+		"https:",
+		"ws:",
+		"wss:",
+	];
+
+	/**
+	 * Values no URL of the relevant kind holds, per decomposition member -
+	 * used to ask a setter whether it accepted a value at all.
+	 */
+	const SENTINELS: Partial<Record<Decomposed, string>> = {
+		host: "sentinel.invalid",
+		hostname: "sentinel.invalid",
+		port: "12345",
+		pathname: "/__sj_sentinel__",
+	};
+
+	/**
+	 * Whether the setter for `part` accepted `value`. A setter that refuses a
+	 * value is a silent no-op, indistinguishable from one that accepted it
+	 * and produced the same URL - so acceptance is asked on a scratch copy:
+	 * put a known value in the part, write the page's, and see if it took.
+	 */
+	const partAccepted = (
+		url: URL,
+		part: Decomposed,
+		value: string
+	): boolean => {
+		const sentinel = SENTINELS[part];
+		if (sentinel === undefined) return false;
+
+		// Blink rewrites href for every port write on a URL that could have a
+		// port at all - even a value the parser refuses, and even where the
+		// port setter itself refuses (file: URLs, whose host is empty). An
+		// opaque URL like mailto: has none, and is left alone.
+		if (
+			part === "port" &&
+			(url.host !== "" || Array_includes(SPECIAL_SCHEMES, url.protocol))
+		) {
+			return true;
+		}
+
+		const scratch = new _URL(url.href);
+		scratch[part] = sentinel;
+		// even the sentinel was refused: this URL has no such part to set
+		if (scratch[part] !== sentinel) return false;
+		scratch[part] = value;
+
+		return scratch[part] !== sentinel;
+	};
+
 	const getPart = (
 		element: Element,
 		part: Decomposed | "origin",
@@ -1066,13 +1154,38 @@ export default function (client: ScramjetClient, self: Self) {
 		part: Decomposed,
 		value: unknown
 	): void => {
-		const url = hyperlinkURL(element);
+		const current = hyperlinkURL(element);
 		// "if this's url is null, then return" - a hyperlink with no href is not
 		// a URL to decompose
-		if (!url) return;
+		if (!current) return;
+		// the cache hands out a shared object, and this writes to it
+		const url = new _URL(current.href);
 
+		// the setter is basic URL parse with a state override, so an
+		// unparseable value is a silent no-op - and the spec only updates href
+		// when the URL changed. Rewriting it anyway turned a relative attribute
+		// into its absolute form and normalized default ports, which Chrome
+		// leaves exactly as the page wrote them.
+		const before = url.href;
 		url[part] = String(value);
-		updateHref(element, url);
+		// A parse that succeeds without changing anything still updates it -
+		// `a.hash = ""` on a URL with no fragment rewrites a relative href to
+		// its absolute form - and which setters those are is Blink's own
+		// failure semantics: fragment, query, scheme and the credentials always
+		// serialize.
+		const alwaysUpdates =
+			part === "search" ||
+			part === "hash" ||
+			part === "protocol" ||
+			part === "username" ||
+			part === "password";
+		if (
+			url.href !== before ||
+			alwaysUpdates ||
+			partAccepted(url, part, String(value))
+		) {
+			updateHref(element, url);
+		}
 	};
 
 	client.Intercept(class extends HTMLAnchorElement {

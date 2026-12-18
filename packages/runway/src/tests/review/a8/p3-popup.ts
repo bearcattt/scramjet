@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import http from "node:http";
 import { playwrightTest } from "../../../testcommon.ts";
 
@@ -45,7 +46,7 @@ document.getElementById("b").onclick = () => {
 			const out = await frame.locator("body").getAttribute("data-result");
 			const fs = await import("node:fs");
 			fs.writeFileSync(
-				"/home/velzie/.cache/sjreview/scratch-a8/p2/popup-" +
+				scratch("/home/velzie/.cache/sjreview/scratch-a8/p2/popup-") +
 					(process.cwd().includes("/dev/") ? "dev" : "main") +
 					".txt",
 				out + "\n" + errs.join("\n")

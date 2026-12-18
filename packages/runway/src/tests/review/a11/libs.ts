@@ -1,7 +1,8 @@
+import { scratch } from "../scratch.ts";
 import { serverTest } from "../../../testcommon.ts";
 import fs from "node:fs";
 
-const LIBDIR = "/home/velzie/.cache/sjreview/scratch-a11/libs/";
+const LIBDIR = scratch("/home/velzie/.cache/sjreview/scratch-a11/libs/");
 const lib = (n: string) => fs.readFileSync(LIBDIR + n, "utf8");
 
 // multi-page app test: pages keyed by path, probe runs in "/" page only

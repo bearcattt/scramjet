@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import { playwrightTest } from "../../../testcommon.ts";
 
 // Load real sites and dump page errors / console errors that look rewriter-related.
@@ -43,7 +44,7 @@ export default sites.map((url, i) =>
 					);
 			const fs = await import("node:fs");
 			fs.appendFileSync(
-				"/home/velzie/.cache/sjreview/scratch-a8/sites-" +
+				scratch("/home/velzie/.cache/sjreview/scratch-a8/sites-") +
 					(process.cwd().includes("/dev/") ? "dev" : "main") +
 					".log",
 				`=== ${url}\n${interesting.join("\n")}\n(total errors ${errs.length})\n`

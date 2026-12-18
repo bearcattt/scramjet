@@ -28,6 +28,7 @@ import {
 	TextEncoder_encode,
 	Array_indexOf,
 	String_slice,
+	String_indexOf,
 	String_startsWith,
 	String_toLowerCase,
 	String_trim,
@@ -53,6 +54,12 @@ export type ForeignContext = "svg" | "math" | "html";
  * source instead.
  */
 export const SCRIPT_SOURCE_ATTRIBUTE = "scramjet-attr_script-source";
+/**
+ * Where the page's own stylesheet text is kept while the document holds the
+ * rewritten one - the style element's counterpart of the script source, since
+ * a stylesheet cannot be un-rewritten back to how it was written.
+ */
+export const STYLE_SOURCE_ATTRIBUTE = "scramjet-attr_style-source";
 
 /** The name the mirror of `attr` is kept under. */
 const mirrorName = (attr: string) => `scramjet-attr-${attr}`;
@@ -118,6 +125,9 @@ export type HtmlContext = {
 	// `DOMParser`'s HTML parser has scripting disabled, which changes how it
 	// treats `noscript` content.
 	scriptingEnabled?: boolean;
+	// the fragment's context element, when its content is text (see
+	// `ParserOptions.fragmentContext`)
+	fragmentContext?: string;
 	/**
 	 * document.referrer for the document being rewritten, when it is one the
 	 * proxy served. Documents it never saw, like srcdoc, have none.
@@ -142,6 +152,8 @@ export class IncrementalHtmlRewriter {
 		this.parser = new Parser(this.builder, {
 			startingForeignContext: htmlcontext.foreignContext,
 			xmlMode: htmlcontext.xmlMode,
+			scriptingEnabled: htmlcontext.scriptingEnabled,
+			fragmentContext: htmlcontext.fragmentContext,
 		});
 	}
 
@@ -243,6 +255,7 @@ function rewriteHtmlInner(
 		startingForeignContext: htmlcontext.foreignContext,
 		xmlMode: htmlcontext.xmlMode,
 		scriptingEnabled: htmlcontext.scriptingEnabled,
+		fragmentContext: htmlcontext.fragmentContext,
 	});
 
 	Tap.dispatch(
@@ -415,16 +428,39 @@ export function rewriteHtml(
 export function unrewriteHtml(
 	html: string,
 	foreignContext?: ForeignContext,
-	context?: ScramjetContext
+	context?: ScramjetContext,
+	xmlMode?: boolean
 ) {
+	// Nothing of the proxy's in it - no mirror, no rewritten URL - means the
+	// parse and the render would hand back exactly this string. That is most
+	// read-backs, and both halves are far more expensive than the search.
+	if (
+		String_indexOf(html, "scramjet-attr") === -1 &&
+		String_indexOf(html, "SCRAMJET-ATTR") === -1 &&
+		(!context || String_indexOf(html, context.prefix.href) === -1)
+	) {
+		return html;
+	}
+
 	const root = parseDocument(html, {
 		startingForeignContext: foreignContext,
+		xmlMode,
+		// a serialization read back: attribute names are printed as they were
+		// stored, and an HTML element can hold `SRC` and `src` side by side -
+		// lowercasing here would merge them
+		lowerCaseAttributeNames: false,
 	});
 
 	function traverse(node: AnyNode) {
 		if (node.type === ElementType.Tag) {
 			const { attribs } = node;
 			const keys = Object_keys(attribs);
+			// a mirror takes its attribute's place in the list, so the pairs are
+			// rebuilt in order instead of renamed with delete + set, which would
+			// move every mirrored attribute to the end
+			const ordered: [string, string][] = [];
+			const positions = new Map<string, number>();
+			let renamed = false;
 			for (let index = 0; index < keys.length; index++) {
 				const key = keys[index];
 				const lower = String_toLowerCase(key);
@@ -447,21 +483,47 @@ export function unrewriteHtml(
 				}
 
 				if (String_startsWith(lower, "scramjet-attr-")) {
-					attribs[String_slice(key, "scramjet-attr-".length)] = attribs[key];
+					// the mirror is the attribute the page sees, and it stands
+					// where the original was - the live copy the rewriter put
+					// after it is the same attribute and is dropped
+					const visible = String_slice(key, "scramjet-attr-".length);
+					const at = positions.get(visible);
+					if (at === undefined) {
+						positions.set(visible, ordered.length);
+						ordered[ordered.length] = [visible, attribs[key]];
+					} else {
+						ordered[at][1] = attribs[key];
+					}
 					delete attribs[key];
+					renamed = true;
+					continue;
+				}
+
+				if (positions.has(key)) continue;
+				positions.set(key, ordered.length);
+				ordered[ordered.length] = [key, attribs[key]];
+			}
+
+			if (renamed) {
+				// back in the page's order: the mirrors were standing where
+				// their attributes were
+				for (let index = 0; index < keys.length; index++) delete attribs[keys[index]];
+				for (let index = 0; index < ordered.length; index++) {
+					attribs[ordered[index][0]] = ordered[index][1];
 				}
 			}
 
-			// a style element has no mirror to restore from - the stylesheet is
-			// recovered by running the rewrite backwards
+
 			const child = node.children[0];
-			if (
-				context &&
-				node.name === "style" &&
-				child !== undefined &&
-				"data" in child
-			) {
-				child.data = unrewriteCss(child.data, context);
+			if (node.name === "style" && child !== undefined && "data" in child) {
+				// the rewriter kept the page's own stylesheet beside it
+				const encoded = attribs[STYLE_SOURCE_ATTRIBUTE];
+				if (encoded !== undefined) {
+					child.data = base64Decode(encoded);
+					delete attribs[STYLE_SOURCE_ATTRIBUTE];
+				} else if (context) {
+					child.data = unrewriteCss(child.data, context);
+				}
 			}
 		}
 
@@ -474,7 +536,7 @@ export function unrewriteHtml(
 
 	traverse(root);
 
-	return render(root);
+	return render(root, xmlMode);
 }
 
 /**
@@ -510,13 +572,25 @@ function adoptBaseElement(href: string, meta: URLMeta) {
 	if (base) meta.base = base;
 }
 
+/** The integration points where foreign content goes back to HTML. */
+const SVG_INTEGRATION_POINTS = ["foreignObject", "desc", "title"];
+const MATHML_TEXT_INTEGRATION_POINTS = ["mi", "mo", "mn", "ms", "mtext"];
+
+type TreeContext = {
+	/** the foreign content this node sits in, if any */
+	foreign: "none" | "svg" | "math";
+	/** how many `template` elements it is inside - their content is not in the document tree */
+	templates: number;
+};
+
 function traverseParsedHtml(
 	node: AnyNode,
 	context: ScramjetContext,
-	meta: URLMeta
+	meta: URLMeta,
+	tree: TreeContext = { foreign: "none", templates: 0 }
 ): AnyNode {
 	if (node.type !== ElementType.Tag) {
-		if ("children" in node) traverseChildren(node, context, meta);
+		if ("children" in node) traverseChildren(node, context, meta, tree);
 
 		return node;
 	}
@@ -524,7 +598,15 @@ function traverseParsedHtml(
 	const { attribs } = node;
 	const ruleAttributeNames = getRuleAttributeNames();
 
-	if (node.name === "base" && attribs.href !== undefined) {
+	// A base element sets the document's base URL only when it is an HTML one
+	// in the document's own tree - not one inside a template's content, nor an
+	// SVG or MathML element that is merely named base.
+	if (
+		node.name === "base" &&
+		attribs.href !== undefined &&
+		tree.foreign === "none" &&
+		tree.templates === 0
+	) {
 		adoptBaseElement(attribs.href, meta);
 	}
 
@@ -581,8 +663,12 @@ function traverseParsedHtml(
 	const text = node.children[0];
 	const hasText = text !== undefined && text.type === ElementType.Text;
 
-	if (node.name === "style" && hasText)
+	if (node.name === "style" && hasText) {
+		attribs[STYLE_SOURCE_ATTRIBUTE] = bytesToBase64(
+			TextEncoder_encode(text.data)
+		);
 		text.data = rewriteCss(text.data, context, meta);
+	}
 
 	if (
 		node.name === "script" &&
@@ -624,19 +710,49 @@ function traverseParsedHtml(
 		}
 	}
 
-	traverseChildren(node, context, meta);
+	traverseChildren(node, context, meta, childTree(node, tree));
 
 	return node;
+}
+
+/** The tree context of `node`'s children, following the parser's foreign-content rules. */
+function childTree(node: Element, tree: TreeContext): TreeContext {
+	let foreign = tree.foreign;
+	let templates = tree.templates;
+
+	if (foreign === "none") {
+		if (node.name === "svg") foreign = "svg";
+		else if (node.name === "math") foreign = "math";
+		else if (node.name === "template") templates++;
+	} else if (foreign === "svg") {
+		if (Array_indexOf(SVG_INTEGRATION_POINTS, node.name) !== -1) {
+			foreign = "none";
+		}
+	} else if (Array_indexOf(MATHML_TEXT_INTEGRATION_POINTS, node.name) !== -1) {
+		foreign = "none";
+	} else if (
+		node.name === "annotation-xml" &&
+		(node.attribs.encoding !== undefined
+			? ["text/html", "application/xhtml+xml"].includes(
+					String_toLowerCase(node.attribs.encoding)
+				)
+			: false)
+	) {
+		foreign = "none";
+	}
+
+	return { foreign, templates };
 }
 
 function traverseChildren(
 	node: Document | Element | CDATA,
 	context: ScramjetContext,
-	meta: URLMeta
+	meta: URLMeta,
+	tree: TreeContext
 ) {
 	for (let index = 0; index < node.children.length; index++) {
 		const child = node.children[index];
-		const rewritten = traverseParsedHtml(child, context, meta);
+		const rewritten = traverseParsedHtml(child, context, meta, tree);
 		if (rewritten !== child) node.replaceChild(index, rewritten as ChildNode);
 	}
 }

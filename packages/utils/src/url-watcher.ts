@@ -20,18 +20,25 @@ export class UrlWatcherPlugin extends ManagedPlugin {
 		this.tap(frame.hooks.init.post, (context) => {
 			if (!context.isTopLevel) return;
 
-			const notify = () => {
-				this.onUrlChange(context.client.url.href);
+			// A hash change is reported twice - once by the lifecycle hook and
+			// once by the window event - so only a URL that actually changed is
+			// passed on.
+			let last: string | undefined;
+			const notify = (url = context.client.url.href) => {
+				if (url === last) return;
+				last = url;
+				this.onUrlChange(url);
 			};
 
 			notify();
 
 			this.tap(context.client.hooks.lifecycle.navigate, (_context, props) => {
-				this.onUrlChange(props.url);
+				notify(props.url);
 			});
 
-			// TODO: this will probably make it fire twice if it was triggered by location.hash
-			context.window.addEventListener("hashchange", notify, { capture: true });
+			context.window.addEventListener("hashchange", () => notify(), {
+				capture: true,
+			});
 		});
 	}
 }

@@ -13,6 +13,7 @@ import { SCRAMJETCLIENT } from "@/symbols";
 import { openWindowSteps } from "@client/helpers";
 import { Arguments, Returns, Type } from "@client/webidl";
 import { rewriteAttributeSelectors } from "@client/selectors";
+import { entryFor } from "@client/shared/incumbency";
 
 export default function (client: ScramjetClient, self: Self) {
 	const nativeGlobal = new client.native.window(self);
@@ -46,9 +47,12 @@ export default function (client: ScramjetClient, self: Self) {
 				// the steps below never touch the receiver, so brand check now
 				void super.URL;
 
+				// the same entry settings object rule as `window.open`
+				const entry = entryFor(client) ?? client;
+
 				return openWindowSteps(
-					client,
-					nativeGlobal.open,
+					entry,
+					new entry.native.window(entry.global).open,
 					args[0],
 					args[1],
 					args[2]

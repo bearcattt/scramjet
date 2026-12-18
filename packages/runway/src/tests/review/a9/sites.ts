@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 // rv9 real-site regression sweep. Never fails: records a JSON summary per site
 // to $SWEEP_OUT/<build>/<site>.json (+ screenshot) so main/develop can be diffed.
 // Env: SWEEP_BUILD=main|dev, SWEEP_OUT (default scratch-a9), SWEEP_SITES=a,b (optional)
@@ -6,7 +7,7 @@ import type { FrameLocator, Page } from "playwright";
 import { playwrightTest } from "../../../testcommon.ts";
 
 const BUILD = process.env.SWEEP_BUILD ?? "unknown";
-const OUT = process.env.SWEEP_OUT ?? "/home/velzie/.cache/sjreview/scratch-a9";
+const OUT = process.env.SWEEP_OUT ?? scratch("/home/velzie/.cache/sjreview/scratch-a9");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Site = {

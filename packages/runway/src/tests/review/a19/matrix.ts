@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import { serverTest } from "../../../testcommon.ts";
 import fs from "node:fs";
 
@@ -5,7 +6,7 @@ import fs from "node:fs";
 // what that context sees of the top frame's storage. Results are dumped to
 // scratch-a19 per (build, env) and fed to assertConsistent.
 
-const DUMP = "/home/velzie/.cache/sjreview/scratch-a19";
+const DUMP = scratch("/home/velzie/.cache/sjreview/scratch-a19");
 
 export const PROBE_JS = `
 (async () => {

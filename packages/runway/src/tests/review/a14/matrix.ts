@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 // A battery of observations run *inside* child realms of every kind, compared
 // across main / develop / bare Chrome. Prints one JSON line per kind via fail().
 const BATTERY = String.raw`
@@ -195,7 +196,7 @@ export default [
 				const tag = process.cwd().includes("/dev/") ? "dev" : "main";
 				const fs = await import("node:fs");
 				fs.writeFileSync(
-					`/home/velzie/.cache/sjreview/scratch-a14/matrix-${tag}.txt`,
+					scratch(`/home/velzie/.cache/sjreview/scratch-a14/matrix-${tag}.txt`),
 					lines.join("\n") + "\nERRS " + JSON.stringify(errs) + "\n"
 				);
 				console.log(lines.join("\n") + "\nERRS " + JSON.stringify(errs));

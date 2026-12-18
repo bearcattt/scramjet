@@ -28,7 +28,7 @@ import {
 } from "@/shared";
 import { iswindow } from "./entry";
 import { SingletonBox } from "./singletonbox";
-import { AttributeLayer } from "./attributes";
+import { AttributeLayer, HTML_NAMESPACE } from "./attributes";
 import { TextLayer } from "./text";
 import { ScramjetConfig } from "@/types";
 import { Tap } from "@/Tap";
@@ -41,6 +41,7 @@ import {
 	String,
 	String_charCodeAt,
 	String_fromCharCode,
+	String_indexOf,
 	Reflect_ownKeys,
 	Reflect_apply,
 	Reflect_construct,
@@ -491,6 +492,8 @@ export class ScramjetClient {
 		}
 	);
 	private nativeClasses = new _Map<string, any>();
+	/** One receiver check per interface, built from its own first getter. */
+	private brandChecks = new _Map<any, ((receiver: any) => void) | null>();
 	nativeStore: Map<string, Record<string, PropertyDescriptor>> = new _Map();
 
 	/**
@@ -789,7 +792,22 @@ export class ScramjetClient {
 	 * `document`'s base URL.
 	 */
 	baseElement(document: Document): Element | null {
-		return new this.native.Document(document).querySelector("base[href]");
+		// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+		// - "the first base element with an href content attribute, in tree
+		// order". A base element is an *HTML* one: an SVG or MathML element
+		// that happens to be named base is not it, and `querySelector` alone
+		// matches it by local name.
+		const bases = new this.native.Document(document).querySelectorAll(
+			"base[href]"
+		);
+		for (let i = 0; i < bases.length; i++) {
+			const base = bases[i];
+			if (new this.native.Element(base).namespaceURI === HTML_NAMESPACE) {
+				return base;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -1024,7 +1042,7 @@ export class ScramjetClient {
 		const target = this.resolvePath(name as T);
 		if (!target) return;
 
-		this.RawProxy(target.owner, target.prop, handler, name);
+		this.RawProxy(target.owner, target.prop, handler, name as T);
 	}
 	/**
 	 * A named `apply`/`construct` pair for one intercepted member.
@@ -1569,7 +1587,7 @@ return { apply, construct };
 		const target = this.resolvePath(name as T);
 		if (!target) return;
 
-		this.RawTrap(target.owner, target.prop, descriptor, name);
+		this.RawTrap(target.owner, target.prop, descriptor, name as T);
 	}
 
 	/**
@@ -1675,6 +1693,62 @@ return { apply, construct };
 		Object_setPrototypeOf(handler, fakeStatics);
 
 		/**
+		 * A receiver check for `cls`'s instances, or undefined when it has no
+		 * own attribute getter to borrow one from.
+		 *
+		 * The getter takes no argument, so invoking it on the receiver runs
+		 * the engine's own brand check and nothing of the page's. Errors it
+		 * raises for a *valid* receiver (a state-dependent getter) are
+		 * swallowed; only the brand error is passed on.
+		 */
+		const brandCheckFor = (
+			cls: any
+		): ((receiver: any) => void) | undefined => {
+			const cached = this.brandChecks.get(cls);
+			if (cached !== undefined) return cached ?? undefined;
+
+			let getter: ((...args: any[]) => any) | undefined;
+			for (
+				let proto = cls.prototype;
+				proto && !getter;
+				proto = Object_getPrototypeOf(proto)
+			) {
+				const descs = Object_getOwnPropertyDescriptors(proto);
+				for (const key of drain(Reflect_ownKeys(descs))) {
+					const desc = descs[key as any];
+					if (desc.get && !desc.set) {
+						getter = desc.get;
+						break;
+					}
+				}
+			}
+
+			if (!getter) {
+				this.brandChecks.set(cls, null);
+
+				return undefined;
+			}
+			const get = getter;
+			const checkReceiver = (receiver: any) => {
+				try {
+					Reflect_apply(get, receiver, []);
+				} catch (err) {
+					const message = String((err as Error)?.message ?? "");
+					// the brand error, in the two spellings engines use
+					if (
+						String_indexOf(message, "Illegal invocation") !== -1 ||
+						String_indexOf(message, "does not implement interface") !== -1
+					) {
+						throw err;
+					}
+				}
+			};
+			this.brandChecks.set(cls, checkReceiver);
+
+			return checkReceiver;
+		};
+
+		/**
 		 * One half of `Intercept`'s implementation of a member, as the
 		 * innermost layer of its slot.
 		 */
@@ -1683,7 +1757,8 @@ return { apply, construct };
 			old: ((...args: any[]) => any) | undefined,
 			validate: IDLValidator | undefined,
 			tramp: Trampoline,
-			check: ((receiver: any) => void) | undefined
+			check: ((receiver: any) => void) | undefined,
+			brandCheck?: (receiver: any) => void
 		): SlotBase => {
 			// settled once, at install time, rather than on every call
 			const isAsync =
@@ -1721,6 +1796,21 @@ return { apply, construct };
 
 					const invoke = () => {
 						// https://webidl.spec.whatwg.org/#dfn-create-operation-function
+						// - the receiver is checked before any argument
+						// conversion, and conversion is the only step here
+						// that can run page code: primitives convert without it
+						if (brandCheck) {
+							for (let i = 0; i < args.length; i++) {
+								const arg = args[i];
+								if (
+									arg !== null &&
+									(typeof arg === "object" || typeof arg === "function")
+								) {
+									brandCheck(that);
+									break;
+								}
+							}
+						}
 						check?.(that);
 						// rejected: the native raises the error it would have
 						if (validate && !validate(args)) {
@@ -1739,6 +1829,12 @@ return { apply, construct };
 				body: (that, args) => tramp.apply(body, that, args),
 			};
 		};
+
+		// An interface may hand out objects that are not real instances of it
+		// (WebSocket's is an EventTarget wearing its prototype), so the
+		// automatic receiver check would throw on every call. The interceptor
+		// opts out by declaring this on its class.
+		const skipsBrandCheck = (handler as any).skipBrandCheck === true;
 
 		const writePrototypeField = (
 			key: string | symbol,
@@ -1790,7 +1886,12 @@ return { apply, construct };
 						old.set,
 						memberValidator(this.box, handlerDescriptor.set, true),
 						slot.tramp,
-						check
+						check,
+						// the attribute's own getter is the receiver check: it
+						// takes no argument, so nothing of the page's runs first
+						old.get && !skipsBrandCheck
+							? (receiver: any) => Reflect_apply(old.get!, receiver, [])
+							: undefined
 					);
 				}
 			} else if ("value" in handlerDescriptor) {
@@ -1799,7 +1900,10 @@ return { apply, construct };
 					old.value,
 					memberValidator(this.box, handlerDescriptor.value),
 					slot.tramp,
-					check
+					check,
+					instance && !skipsBrandCheck
+						? brandCheckFor(baseclass)
+						: undefined
 				);
 			} else {
 				return;

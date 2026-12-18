@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import { serverTest } from "../../../testcommon.ts";
 import fs from "node:fs";
 
@@ -5,7 +6,7 @@ import fs from "node:fs";
 // (a raw about:blank iframe, hooked by hand with an instrumented client),
 // on either build, and dumps it to scratch-a12/enum-<build>.json.
 const build = process.cwd().includes("/sjreview/main/") ? "main" : "dev";
-const OUT = "/home/velzie/.cache/sjreview/scratch-a12";
+const OUT = scratch("/home/velzie/.cache/sjreview/scratch-a12");
 
 function reporter(name: string) {
 	return (server: any) => {

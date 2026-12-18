@@ -8,6 +8,7 @@ import {
 	Reflect_apply,
 	String,
 	String_split,
+	String_startsWith,
 } from "@/shared/snapshot";
 
 export const enabled = (client: ScramjetClient) =>
@@ -69,11 +70,19 @@ export default function (client: ScramjetClient, _self: Self) {
 			let frame = String(frames[i]);
 			if (shown) {
 				try {
+					// Only this realm's own proxy URLs are ours to unrewrite. An
+					// external one - a CDN script, a sourceURL a page made up -
+					// is already what the page should see, and handing it to
+					// unrewriteUrl would only earn an "unexpected url".
+					const unrewritten = String_startsWith(
+						shown,
+						client.context.prefix.href
+					)
+						? unrewriteUrl(shown, client.context)
+						: shown;
 					// splitting on the url rather than replaceAll, which a page can
 					// replace on String.prototype
-					frame = String_split(frame, shown).join(
-						unrewriteUrl(shown, client.context)
-					);
+					frame = String_split(frame, shown).join(unrewritten);
 				} catch {
 					// not one of ours; leave the frame alone
 				}

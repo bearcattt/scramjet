@@ -101,6 +101,51 @@ export function incumbentFor(
 }
 
 /**
+ * The entry settings object: the realm of the outermost script in this task,
+ * which is what APIs like `window.open` and `location` resolve their URL
+ * against.
+ *
+ * https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object
+ *
+ * Not the incumbent, which is the innermost: for `frame code -> top function`
+ * the entry is the frame, and for a callback the host invoked it is the
+ * callback's own realm. The stack alone cannot tell a host callback from a
+ * plain cross-realm call (a Blink API leaves no frame), so this is the
+ * outermost registered realm - correct for plain chains and asynchronous
+ * callbacks, and approximate for synchronous dispatch.
+ */
+export function entryFor(client: ScramjetClient): ScramjetClient | null {
+	const mode = incumbencyMode(client.context);
+
+	if (mode === "pst") {
+		// a host callback scramjet's own wrapper saw is the newest entry
+		const entries = client.box.entries;
+		if (entries.length) return entries[entries.length - 1];
+
+		const frames = rawCallSites(64);
+		if (frames) {
+			let entry: ScramjetClient | null = null;
+			// 0 is rawCallSites and 1 is this function; scramjet's own frames
+			// resolve to no realm, so the walk needs no fixed depth
+			for (let i = 2; i < frames.length; i++) {
+				const realm = realmForFrame(client, frames[i]);
+				if (realm) entry = realm.client;
+			}
+			if (entry) return entry;
+		}
+	} else if (mode === "stamp" || mode === "lazystamp") {
+		const incumbent = incumbentClient(client);
+		if (incumbent) return incumbent;
+	} else {
+		return null;
+	}
+
+	const stack = client.box.backupincumbents;
+
+	return stack.length ? stack[stack.length - 1] : null;
+}
+
+/**
  * https://html.spec.whatwg.org/multipage/webappapis.html#prepare-to-run-a-callback
  *
  * The backup incumbent settings object stack is pushed when the host runs a

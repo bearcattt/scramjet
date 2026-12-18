@@ -275,6 +275,8 @@ export interface IDLNamedTypes {
 	CookieStoreDeleteOptions: CookieStoreDeleteOptions;
 	EventSourceInit: EventSourceInit;
 	FontFaceDescriptors: FontFaceDescriptors;
+	NavigationNavigateOptions: NavigationNavigateOptions;
+	NavigationResult: NavigationResult;
 }
 
 // ---------------------------------------------------------------------------

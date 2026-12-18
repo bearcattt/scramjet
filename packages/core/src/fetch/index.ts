@@ -68,6 +68,8 @@ export interface ScramjetFetchParsed {
 
 	// was the request made with credentials=include?
 	fetchCredentialsInclude?: boolean;
+	/** the page asked for `credentials: "omit"` - no cookies at all */
+	fetchCredentialsOmit?: boolean;
 
 	// tracks RequestInit.mode if set
 	fetchMode?: RequestMode;

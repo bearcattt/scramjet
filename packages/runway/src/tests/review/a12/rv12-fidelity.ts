@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import { serverTest } from "../../../testcommon.ts";
 import fs from "node:fs";
 
@@ -7,7 +8,7 @@ import fs from "node:fs";
 // scramjet, to scratch-a12/fid-<build>-<sj|bare>.json. Diff offline.
 // Run WITHOUT RUNWAY_FAST so the bare run happens too.
 const build = process.cwd().includes("/sjreview/main/") ? "main" : "dev";
-const OUT = "/home/velzie/.cache/sjreview/scratch-a12";
+const OUT = scratch("/home/velzie/.cache/sjreview/scratch-a12");
 
 export const FIDELITY = String.raw`
 function fidelity(g) {

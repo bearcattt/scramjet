@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import fs from "fs";
 import { playwrightTest } from "../../../testcommon.ts";
 
@@ -5,7 +6,7 @@ import { playwrightTest } from "../../../testcommon.ts";
 // the proxy, waits, interacts, and logs one SUMMARY line; it only fails on a
 // harness crash, so compare the SUMMARY lines between builds.
 
-const SHOTS = "/home/velzie/.cache/sjreview/scratch-a5/shots";
+const SHOTS = scratch("/home/velzie/.cache/sjreview/scratch-a5/shots");
 fs.mkdirSync(SHOTS, {
 	recursive: true,
 });

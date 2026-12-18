@@ -1,10 +1,11 @@
+import { scratch } from "../scratch.ts";
 import http from "http";
 import crypto from "crypto";
 import fs from "fs";
 import type { AddressInfo } from "node:net";
 import { serverTest } from "../../../testcommon.ts";
 
-const M = "/home/velzie/.cache/sjreview/scratch-a7/media/";
+const M = scratch("/home/velzie/.cache/sjreview/scratch-a7/media/");
 // the fixtures lived in a local scratch dir; without them the tests fail
 // instead of the whole suite failing to load
 const read = (f: string) => {

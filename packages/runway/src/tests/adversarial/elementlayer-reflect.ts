@@ -427,7 +427,10 @@ export default [
 					b.setAttribute("formaction", v);
 					i.setAttribute("formaction", v);
 				}
-				out.push([v, f.action, b.formAction, i.formAction, f.getAttribute("action")]);
+				// the harness appends a random #runway_token, and the two runs
+				// never share one - the URL is still worth comparing without it
+				const clean = (u) => String(u).replace(/runway_token=[^&]*/, "runway_token=TOKEN");
+				out.push([v, clean(f.action), clean(b.formAction), clean(i.formAction), f.getAttribute("action")]);
 			}
 			return out;
 		})()`

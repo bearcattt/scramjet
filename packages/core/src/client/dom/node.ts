@@ -14,6 +14,7 @@ import { mirroredAttributeName } from "@client/attributes";
 import {
 	Object_hasOwn,
 	String,
+	String_indexOf,
 	String_substring,
 	String_toLowerCase,
 	Reflect_apply,
@@ -296,9 +297,14 @@ export default function (client: ScramjetClient, _self: Self) {
 			void super.hasAttributes();
 
 			const args = asNodes(this, nodes) as (Node | string)[];
+			const raw = text.kind(this as any) !== null;
+			const before = raw ? text.textChildrenSnapshot(this as any) : null;
 			text.around(this, args, () =>
 				Reflect_apply(super.replaceChildren, this, args)
 			);
+			// the children the replace-all removed are detached now, and must
+			// read as what the page wrote
+			if (before) text.releaseLeft(this as any, before);
 		}
 
 		@Arguments("(Node or DOMString)...")
@@ -322,9 +328,21 @@ export default function (client: ScramjetClient, _self: Self) {
 		replaceWith(...nodes: (Node | string)[]): void {
 			const parent = super.parentNode;
 			const args = asNodes(parent, nodes) as (Node | string)[];
+			const raw =
+				parent && text.type(parent) === ELEMENT_NODE
+					? (parent as Element)
+					: null;
+			if (raw && text.kind(raw) !== null) text.adopt(raw);
+
 			text.around(parent, args, () =>
 				Reflect_apply(super.replaceWith, this, args)
 			);
+
+			// this node left: it is detached, so it can be handed its own data
+			if (raw && text.kind(raw) !== null) {
+				leftRawText(this);
+				text.sync(raw);
+			}
 		}
 
 		@Arguments("DOMString", "DOMString")
@@ -372,7 +390,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		moveBefore(node: Node, child: Node | null): void {
 			void super.hasAttributes();
 
-			text.around(this, [node], () => super.moveBefore(node, child));
+			text.around(this, [node], () => super.moveBefore(node, child), false);
 		}
 	});
 
@@ -411,7 +429,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		moveBefore(node: Node, child: Node | null): void {
 			void super.childElementCount;
 
-			text.around(this, [node], () => super.moveBefore(node, child));
+			text.around(this, [node], () => super.moveBefore(node, child), false);
 		}
 	});
 
@@ -447,7 +465,7 @@ export default function (client: ScramjetClient, _self: Self) {
 		moveBefore(node: Node, child: Node | null): void {
 			void super.childElementCount;
 
-			text.around(this, [node], () => super.moveBefore(node, child));
+			text.around(this, [node], () => super.moveBefore(node, child), false);
 		}
 	});
 
@@ -576,9 +594,21 @@ export default function (client: ScramjetClient, _self: Self) {
 		replaceWith(...nodes: (Node | string)[]): void {
 			const parent = super.parentNode;
 			const args = asNodes(parent, nodes) as (Node | string)[];
+			const raw =
+				parent && text.type(parent) === ELEMENT_NODE
+					? (parent as Element)
+					: null;
+			if (raw && text.kind(raw) !== null) text.adopt(raw);
+
 			text.around(parent, args, () =>
 				Reflect_apply(super.replaceWith, this, args)
 			);
+
+			// this node left: it is detached, so it can be handed its own data
+			if (raw && text.kind(raw) !== null) {
+				leftRawText(this);
+				text.sync(raw);
+			}
 		}
 
 		@Arguments()
@@ -666,6 +696,45 @@ export default function (client: ScramjetClient, _self: Self) {
 		}
 	});
 
+	/**
+	 * `innerText` on a script or a style: without line breaks it is the
+	 * element's source, and with them the spec's "rendered text fragment" -
+	 * text and br nodes - which the native setter builds on a detached
+	 * element, and which is then inserted like any other fragment.
+	 *
+	 * https://html.spec.whatwg.org/multipage/rendering.html#the-innertext-setter
+	 */
+	const setRawInnerText = (
+		element: Element,
+		value: string,
+		setSource: () => void,
+		replace: (fragment: DocumentFragment) => void
+	) => {
+		const v = String(value);
+		if (String_indexOf(v, "\n") === -1 && String_indexOf(v, "\r") === -1) {
+			setSource();
+
+			return;
+		}
+
+		const doc = new client.native.Node(element).ownerDocument!;
+		const scratch = new client.native.Document(doc).createElement("div");
+		new client.native.HTMLElement(scratch).innerText = v;
+
+		const fragment = new client.native.Document(doc).createDocumentFragment();
+		for (
+			let child = new client.native.Node(scratch).firstChild;
+			child;
+			child = new client.native.Node(scratch).firstChild
+		) {
+			new client.native.Node(fragment).appendChild(child);
+		}
+
+		replace(fragment);
+		text.normalizeChildren(element);
+		text.sync(element);
+	};
+
 	client.Intercept(class extends HTMLElement {
 		@Type("[LegacyNullToEmptyString] DOMString")
 		get innerText(): string {
@@ -675,6 +744,10 @@ export default function (client: ScramjetClient, _self: Self) {
 			// layout, and on this path the answer is thrown away
 			if (text.kind(this) !== null) {
 				void super.title;
+
+				// a displayed script (an inert type) renders like any other
+				// text, so only the rewritten ones answer from the source
+				if (!text.isRewritten(this)) return super.innerText;
 
 				return text.descendantText(this);
 			}
@@ -687,7 +760,15 @@ export default function (client: ScramjetClient, _self: Self) {
 			void super.title;
 
 			if (text.kind(this) !== null) {
-				text.setSource(this, String(value));
+				setRawInnerText(
+					this,
+					value,
+					() => text.setSource(this, String(value)),
+					(fragment) =>
+						text.around(this, [fragment], () =>
+							new client.native.Element(this).replaceChildren(fragment)
+						)
+				);
 
 				return;
 			}
@@ -700,7 +781,12 @@ export default function (client: ScramjetClient, _self: Self) {
 			if (text.kind(this) !== null) {
 				void super.title;
 
-				return text.source(this);
+				// the getter is the get text content algorithm - the same answer
+				// textContent gives, elements under it included - except that a
+				// displayed script renders like any other text
+				if (!text.isRewritten(this)) return super.outerText;
+
+				return text.descendantText(this);
 			}
 
 			return super.outerText;
@@ -729,6 +815,9 @@ export default function (client: ScramjetClient, _self: Self) {
 			// here, and this is a plain replacement
 			const node = text.createText(this, String(value));
 			text.around(owner, [node], () => super.replaceWith(node));
+			// the setter's own steps merge with the next text node
+			text.normalizeChildren(owner);
+			text.sync(owner);
 		}
 	});
 
@@ -762,6 +851,9 @@ export default function (client: ScramjetClient, _self: Self) {
 			get innerText(): string {
 				void super.type;
 
+				// a displayed (inert) script renders like any other text
+				if (!text.isRewritten(this)) return super.innerText;
+
 				return text.descendantText(this);
 			}
 
@@ -769,7 +861,15 @@ export default function (client: ScramjetClient, _self: Self) {
 			set innerText(value: string) {
 				void super.type;
 
-				text.setSource(this, String(value));
+				setRawInnerText(
+					this,
+					value,
+					() => text.setSource(this, String(value)),
+					(fragment) =>
+						text.around(this, [fragment], () =>
+							new client.native.Element(this).replaceChildren(fragment)
+						)
+				);
 			}
 		});
 	}

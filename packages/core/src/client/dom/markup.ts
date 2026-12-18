@@ -19,8 +19,16 @@ import { nodeClient, trustedString } from "@client/trustedtypes";
 import { rewriteHtml, unrewriteHtml } from "@rewriters/html";
 import { ForeignContext } from "@/shared/rewriters/html";
 import { isHtmlMimeType } from "@/shared/mime";
-import { mirroredAttributeName } from "@client/attributes";
-import { Array_indexOf, String, String_toLowerCase } from "@/shared/snapshot";
+import { escapeText } from "@/shared/htmlparser";
+import { HTML_NAMESPACE, mirroredAttributeName } from "@client/attributes";
+import {
+	Array_indexOf,
+	Object_toString,
+	String,
+	String_indexOf,
+	String_substring,
+	String_toLowerCase,
+} from "@/shared/snapshot";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML";
@@ -96,7 +104,8 @@ export default function (client: ScramjetClient, _self: Self) {
 	const parse = (
 		html: string,
 		apisource: string,
-		foreignContext: ForeignContext
+		foreignContext: ForeignContext,
+		contextElement?: Element
 	) =>
 		rewriteHtml(html, client.context, client.meta, {
 			loadScripts: false,
@@ -104,10 +113,39 @@ export default function (client: ScramjetClient, _self: Self) {
 			source: client.url.href,
 			apisource,
 			foreignContext,
+			// a text element's content is RCDATA/RAWTEXT from the first
+			// character - the fragment has no opening tag to tell the parser
+			fragmentContext: contextElement
+				? new client.native.Element(contextElement).localName
+				: undefined,
 		});
 
-	const serialize = (html: string, foreignContext: ForeignContext) =>
-		unrewriteHtml(html, foreignContext, client.context);
+	const serialize = (
+		html: string,
+		foreignContext: ForeignContext,
+		xmlMode?: boolean
+	) => unrewriteHtml(html, foreignContext, client.context, xmlMode);
+
+	/**
+	 * Whether `node`'s document is an XML one. Its serialization is the XML
+	 * one - empty elements self-close, and HTML's rules do not apply.
+	 *
+	 * https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
+	 */
+	const inXmlDocument = (node: Node): boolean => {
+		const owner = new client.native.Node(node).ownerDocument;
+		if (!owner) return false;
+
+		// the content type is not enough: a text/plain navigation is wrapped
+		// in an HTML document that still reports text/plain. What decides the
+		// serialization is whether the document is an XML one at all.
+		return (
+			String_indexOf(
+				Object_toString(new client.native.Document(owner)),
+				"XMLDocument"
+			) !== -1
+		);
+	};
 
 	/**
 	 * The markup of a script or a style: its children, with each Text child
@@ -117,7 +155,7 @@ export default function (client: ScramjetClient, _self: Self) {
 	 *
 	 * https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
 	 */
-	const rawTextMarkup = (element: Element): string => {
+	const rawTextMarkup = (element: Element, escape = false): string => {
 		let out = "";
 		for (
 			let child = new client.native.Node(element).firstChild;
@@ -127,7 +165,9 @@ export default function (client: ScramjetClient, _self: Self) {
 			switch (text.type(child)) {
 				case 3: // Text
 				case 4: // CDATASection
-					out += text.data(child as CharacterData);
+					out += escape
+						? escapeText(text.data(child as CharacterData))
+						: text.data(child as CharacterData);
 					break;
 				case 8: // Comment
 					out += `<!--${new client.native.CharacterData(child).data}-->`;
@@ -150,11 +190,48 @@ export default function (client: ScramjetClient, _self: Self) {
 		return out;
 	};
 
-	/** Whether `node` is a script or a style, whose markup is its text. */
+	/**
+	 * Whether `element` is a raw text element of *HTML* - a script or a style
+	 * in the HTML namespace. The SVG ones share the names but are ordinary
+	 * containers: their markup is parsed and serialized like anyone else's.
+	 */
+	const isHtmlRawText = (element: Element): boolean =>
+		text.kind(element) !== null &&
+		new client.native.Element(element).namespaceURI === HTML_NAMESPACE;
+
+	/** The HTML text elements whose content is text, not markup. */
+	const TEXT_CONTEXT_ELEMENTS = [
+		"title",
+		"textarea",
+		"xmp",
+		"iframe",
+		"noembed",
+		"noframes",
+		// raw text in a browsing context, which is where a client runs:
+		// scripting is enabled, so its content is not markup
+		"noscript",
+		"plaintext",
+	];
+
+	/**
+	 * Whether `node` is an HTML text element - one whose content is text, not
+	 * markup: `title` and `textarea` are RCDATA, the others RAWTEXT. Its sinks
+	 * have nothing to rewrite, and must leave the browser's own parsing alone.
+	 * (`script` and `style` are text too, but the text layer manages those.)
+	 */
+	const isTextContext = (node: Node | null): boolean => {
+		if (!node || text.type(node) !== 1) return false;
+		const nNode = new client.native.Element(node as Element);
+		if (nNode.namespaceURI !== HTML_NAMESPACE) return false;
+
+		return Array_indexOf(TEXT_CONTEXT_ELEMENTS, nNode.localName) !== -1;
+	};
+
+	/** Whether `node` is an HTML script or style, whose markup is its text. */
 	const rawTextElement = (node: Node | null): boolean =>
 		node !== null &&
 		text.type(node) === 1 &&
-		text.kind(node as Element) !== null;
+		isHtmlRawText(node as Element);
 
 	// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
 	client.Intercept(class extends Element {
@@ -181,8 +258,16 @@ export default function (client: ScramjetClient, _self: Self) {
 
 			// a script or a style is a raw text element: its "markup" is never
 			// parsed as markup, it is the element's source
-			if (text.kind(this) !== null) {
+			if (isHtmlRawText(this)) {
 				text.setSource(this, html);
+
+				return;
+			}
+
+			// any other text element parses its content as text, nothing to
+			// rewrite - and rewriting it would escape it into the text
+			if (isTextContext(this)) {
+				super.innerHTML = html;
 
 				return;
 			}
@@ -190,7 +275,8 @@ export default function (client: ScramjetClient, _self: Self) {
 			super.innerHTML = parse(
 				html,
 				"set Element.prototype.innerHTML",
-				foreignContextForElement(client, this)
+				foreignContextForElement(client, this),
+				this
 			);
 		}
 
@@ -199,8 +285,12 @@ export default function (client: ScramjetClient, _self: Self) {
 			if (text.kind(this) !== null) {
 				void super.tagName;
 
-				return rawTextMarkup(this);
+				return rawTextMarkup(this, !isHtmlRawText(this));
 			}
+
+			// a text element's content is text: serializing it back through a
+			// parser would turn it into a tree it never was
+			if (isTextContext(this)) return super.innerHTML;
 
 			return serialize(super.innerHTML, foreignContextForElement(client, this));
 		}
@@ -214,6 +304,18 @@ export default function (client: ScramjetClient, _self: Self) {
 			if (rawTextElement(parent)) {
 				text.insertText(parent!, this, String(value));
 				super.remove();
+				// Blink's fragment replace merges adjacent Text, and the raw
+				// text model keeps one live node for the whole program
+				text.normalizeChildren(parent as Element);
+				text.sync(parent as Element);
+
+				return;
+			}
+
+			// in a text element the fragment is text, whatever it looks like,
+			// and the native parser already knows how to read it there
+			if (isTextContext(parent)) {
+				super.outerHTML = String(value);
 
 				return;
 			}
@@ -229,18 +331,69 @@ export default function (client: ScramjetClient, _self: Self) {
 
 		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
 		get outerHTML(): string {
-			// the serialization contains this element's own tag, so it has to be
-			// re-parsed in the context that tag sits in
-			return serialize(super.outerHTML, insideForeignContext(client, this));
+			if (text.kind(this) !== null && !inXmlDocument(this)) {
+				// a raw text element's children are its source, not markup, and
+				// re-parsing the native serialization cannot tell an element the
+				// page appended from text (nor where a `</script>` inside the
+				// text ends). So only the start tag is serialized, from a
+				// childless clone, and the rest is built as the page wrote it
+				const nElement = new client.native.Element(this);
+				const tag = String_toLowerCase(nElement.localName);
+
+				if (!isHtmlRawText(this)) {
+					// the foreign ones escape their text, so only the start tag
+					// can be taken from the native serialization
+					const empty = serialize(
+						new client.native.Element(nElement.cloneNode(false)).outerHTML,
+						foreignContextForElement(client, this)
+					);
+					const open = String_substring(
+						empty,
+						0,
+						String_indexOf(empty, ">") + 1
+					);
+
+					return open + rawTextMarkup(this, true) + `</${tag}>`;
+				}
+
+				const full = serialize(
+					super.outerHTML,
+					foreignContextForElement(client, this)
+				);
+				const openEnd = String_indexOf(full, ">") + 1;
+				const closeStart = full.length - tag.length - 3;
+
+				return (
+					String_substring(full, 0, openEnd) +
+					rawTextMarkup(this) +
+					String_substring(full, closeStart)
+				);
+			}
+
+			// the serialization starts with this element's own tag, so it has to
+			// be re-parsed in the context that tag belongs to - its own, not
+			// its parent's: a detached <image> in the SVG namespace parses as
+			// an HTML <img> otherwise, and every camelCase SVG name is lost
+			return serialize(
+				super.outerHTML,
+				foreignContextForElement(client, this),
+				inXmlDocument(this)
+			);
 		}
 
 		@Arguments("(TrustedHTML or DOMString)", "optional SetHTMLUnsafeOptions")
 		@Returns("undefined")
 		setHTMLUnsafe(html: string, options?: SetHTMLUnsafeOptions): void {
 			// the same raw text context as `innerHTML`'s: the markup is the source
-			if (text.kind(this) !== null) {
+			if (isHtmlRawText(this)) {
 				void super.tagName;
 				text.setSource(this, String(html));
+
+				return;
+			}
+
+			if (isTextContext(this)) {
+				super.setHTMLUnsafe(String(html), options);
 
 				return;
 			}
@@ -249,7 +402,8 @@ export default function (client: ScramjetClient, _self: Self) {
 				parse(
 					String(html),
 					"Element.prototype.setHTMLUnsafe",
-					foreignContextForElement(client, this)
+					foreignContextForElement(client, this),
+					this
 				),
 				options
 			);
@@ -265,10 +419,16 @@ export default function (client: ScramjetClient, _self: Self) {
 			// script context is refused outright, and a style's text survives the
 			// sanitizer as text. the native still runs first on an empty string,
 			// for the options' validation and the script case's no-op
-			const what = text.kind(this);
+			const what = isHtmlRawText(this) ? text.kind(this) : null;
 			if (what !== null) {
 				super.setHTML("", options);
 				if (what === "style") text.setSource(this, String(html));
+
+				return;
+			}
+
+			if (isTextContext(this)) {
+				super.setHTML(String(html), options);
 
 				return;
 			}
@@ -277,7 +437,8 @@ export default function (client: ScramjetClient, _self: Self) {
 				parse(
 					String(html),
 					"Element.prototype.setHTML",
-					foreignContextForElement(client, this)
+					foreignContextForElement(client, this),
+					this
 				),
 				options
 			);
@@ -291,8 +452,10 @@ export default function (client: ScramjetClient, _self: Self) {
 			if (text.kind(this) !== null) {
 				void super.getHTML(options);
 
-				return rawTextMarkup(this);
+				return rawTextMarkup(this, !isHtmlRawText(this));
 			}
+
+			if (isTextContext(this)) return super.getHTML(options);
 
 			return serialize(
 				super.getHTML(options),
@@ -333,9 +496,20 @@ export default function (client: ScramjetClient, _self: Self) {
 					? insideForeignContext(client, this)
 					: foreignContextForElement(client, this);
 
+			if (isTextContext(target)) {
+				super.insertAdjacentHTML(position as InsertPosition, String(string));
+
+				return;
+			}
+
 			super.insertAdjacentHTML(
 				position as InsertPosition,
-				parse(String(string), "Element.prototype.insertAdjacentHTML", context)
+				parse(
+					String(string),
+					"Element.prototype.insertAdjacentHTML",
+					context,
+					target as Element
+				)
 			);
 		}
 	});
@@ -527,7 +701,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			// would repair it on the way through, and the page would never see
 			// its `<parsererror>`
 			if (!isHtml) {
-				const original = super.parseFromString(html, type);
+				const original = super.parseFromString(html, mime as DOMParserSupportedType);
 				if (new client.native.Document(original).querySelector("parsererror")) {
 					return original;
 				}
@@ -541,7 +715,7 @@ export default function (client: ScramjetClient, _self: Self) {
 					apisource: "DOMParser.prototype.parseFromString",
 					...(isHtml ? { scriptingEnabled: false } : { xmlMode: true }),
 				}),
-				type
+				mime as DOMParserSupportedType
 			);
 		}
 	});

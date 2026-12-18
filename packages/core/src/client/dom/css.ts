@@ -119,6 +119,18 @@ export default function (client: ScramjetClient, self: Self) {
 	});
 
 	// https://drafts.csswg.org/cssom/#the-cssstylesheet-interface
+	// https://drafts.csswg.org/cssom/#the-stylesheet-interface - href lives
+	// here, not on CSSStyleSheet, and document.styleSheets hands out sheets
+	// whose href is the full proxy URL
+	client.Intercept(class extends StyleSheet {
+		@Type("USVString?")
+		get href(): string | null {
+			const href = super.href;
+
+			return href === null ? null : client.unrewriteUrl(href);
+		}
+	});
+
 	client.Intercept(class extends CSSStyleSheet {
 		@Arguments("CSSOMString", "optional unsigned long index = 0")
 		@Returns("unsigned long")
@@ -156,6 +168,17 @@ export default function (client: ScramjetClient, self: Self) {
 		}
 	});
 
+	// https://drafts.csswg.org/cssom/#the-cssimportrule-interface - the
+	// imported sheet's URL, same leak as StyleSheet.href
+	client.Intercept(class extends CSSImportRule {
+		@Type("USVString")
+		get href(): string {
+			const href = super.href;
+
+			return client.unrewriteUrl(href);
+		}
+	});
+
 	client.Intercept(class extends CSSRule {
 		@Type("CSSOMString")
 		get cssText(): string {
@@ -165,17 +188,39 @@ export default function (client: ScramjetClient, self: Self) {
 
 	// https://drafts.css-houdini.org/css-typed-om-1/#cssstylevalue
 	if ("CSSStyleValue" in self) {
+		// The text each parsed value came from. A CSSStyleValue is immutable,
+		// so its serialization can answer with exactly what the page wrote -
+		// where un-rewriting the held value would turn a relative URL into an
+		// absolute one.
+		const parsedSources = new _WeakMap<object, string>();
+
 		client.Intercept(class extends CSSStyleValue {
 			@Arguments("USVString", "USVString")
 			@Returns("CSSStyleValue")
 			static parse(property: string, cssText: string): CSSStyleValue {
-				return super.parse(property, cssText ? rewrite(cssText) : cssText);
+				const value = super.parse(
+					property,
+					cssText ? rewrite(cssText) : cssText
+				);
+				parsedSources.set(value as object, cssText);
+
+				return value;
 			}
 
 			@Arguments("USVString", "USVString")
 			@Returns("sequence<CSSStyleValue>")
 			static parseAll(property: string, cssText: string): CSSStyleValue[] {
 				return super.parseAll(property, cssText ? rewrite(cssText) : cssText);
+			}
+
+			// the value holds what parse() was given - the rewritten text - so
+			// the page gets back the text it wrote
+			@Arguments()
+			@Returns("DOMString")
+			toString(): string {
+				const source = parsedSources.get(this as object);
+
+				return source ?? unrewrite(super.toString());
 			}
 		});
 	}
@@ -258,7 +303,7 @@ export default function (client: ScramjetClient, self: Self) {
 		const isAttribute = (prop: string | symbol) =>
 			typeof prop === "string" && cssAttributes.has(prop);
 
-		return new Proxy(style, {
+		const proxy = new Proxy(style, {
 			get(target, prop) {
 				const value = Reflect_get(target, prop);
 
@@ -269,7 +314,19 @@ export default function (client: ScramjetClient, self: Self) {
 					if (cached) return cached;
 
 					const wrapped = new Proxy(value, {
-						apply: (fn, _that, args) => Reflect_apply(fn, target, args),
+						apply: (fn, that, args) => {
+							// the native method checks its receiver: a wrapper
+							// maps back to the declaration it stands for, and
+							// anything else is handed over untouched so the
+							// native raises its own "Illegal invocation" -
+							// exactly as it does for a detached call
+							const receiver =
+								that === undefined || that === null
+									? that
+									: (client.box.unproxy.get(that) ?? that);
+
+							return Reflect_apply(fn, receiver, args);
+						},
 					});
 					methods.set(value, wrapped);
 
@@ -317,6 +374,11 @@ export default function (client: ScramjetClient, self: Self) {
 				return result;
 			},
 		});
+		// the wrapper is what the page holds; native methods handed to it
+		// have to be able to find the declaration behind it again
+		client.box.unproxy.set(proxy, style);
+
+		return proxy;
 	};
 
 	/**

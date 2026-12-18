@@ -41,6 +41,16 @@ export default function (client: ScramjetClient) {
 		}
 
 		const name = visibleName(nativeName(entry));
+		// Everything the proxy itself serves lives on the proxy's origin
+		// outside the proxy URL space - the bundle, the wasm, the controller.
+		// The page's own resources are always rewritten under the prefix, so
+		// this cannot hide one of them.
+		if (
+			String_startsWith(name, client.context.prefix.origin + "/") &&
+			!String_startsWith(name, client.context.prefix.href)
+		) {
+			return true;
+		}
 		const masked = client.config.maskedfiles;
 		for (const file of drain(masked)) {
 			if (String_endsWith(name, file)) return true;

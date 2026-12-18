@@ -505,6 +505,40 @@ export default class Tokenizer {
      * For raw-text tags (`<script>`, `<style>`, etc.) we fast-forward to `<`.
      * @param c Current character code point.
      */
+    /**
+     * Start in the text state a fragment context element implies, as the
+     * fragment parsing algorithm does: the content of a `title` or
+     * `textarea` is RCDATA, of a `style` or `xmp` RAWTEXT, of a `script`
+     * script data, and of a `plaintext` everything that is left.
+     */
+    startTextContext(
+        mode: "rcdata" | "rawtext" | "script" | "plaintext",
+        tag: string,
+    ): void {
+        if (mode === "plaintext") {
+            this.state = State.InPlainText;
+            return;
+        }
+
+        const sequence: readonly number[] | undefined = {
+            script: Sequences.ScriptEnd,
+            style: Sequences.StyleEnd,
+            title: Sequences.TitleEnd,
+            textarea: Sequences.TextareaEnd,
+            xmp: Sequences.XmpEnd,
+            iframe: Sequences.IframeEnd,
+            noembed: Sequences.NoembedEnd,
+            noframes: Sequences.NoframesEnd,
+            noscript: Sequences.NoscriptEnd,
+        }[tag];
+        if (!sequence) return;
+
+        this.isSpecial = true;
+        this.currentSequence = sequence;
+        this.sequenceIndex = 0;
+        this.state = State.InSpecialTag;
+    }
+
     private stateInSpecialTag(c: number): void {
         if (this.sequenceIndex === this.currentSequence.length) {
             if (isEndOfTagSection(c)) {

@@ -116,18 +116,30 @@ const voidElements = new SafeSet([
 const foreignContextElements = new SafeSet(["math", "svg"]);
 
 /**
- * Elements that can be used to integrate HTML content within foreign namespaces (e.g., SVG or MathML).
+ * HTML start tags that leave foreign content, per the parsing spec - the
+ * token is reprocessed in the HTML insertion mode.
  *
- * Entries must use the SVG-adjusted casing (e.g. "foreignObject" not
- * "foreignobject") since they are compared against adjusted tag names.
+ * https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inforeign
  */
-const htmlIntegrationElements = new SafeSet([
+const foreignBreakoutTags = new SafeSet([
+    "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div",
+    "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head",
+    "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p",
+    "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup",
+    "table", "tt", "u", "ul", "var",
+]);
+
+/** MathML text integration points, which put HTML back in charge. */
+const mathmlTextIntegrationPoints = new SafeSet([
     "mi",
     "mo",
     "mn",
     "ms",
     "mtext",
-    "annotation-xml",
+]);
+
+/** SVG HTML integration points, likewise. */
+const svgHtmlIntegrationPoints = new SafeSet([
     "foreignObject",
     "desc",
     "title",
@@ -256,6 +268,14 @@ export interface ParserOptions {
      * @default true
      */
     scriptingEnabled?: boolean;
+    /**
+     * The local name of the HTML element a fragment is being parsed for, when
+     * it is a text element: its content is RCDATA, RAWTEXT, script data or
+     * plaintext from the first character, with no opening tag in the input.
+     *
+     * https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+     */
+    fragmentContext?: string;
 }
 
 /**
@@ -358,6 +378,33 @@ export class Parser implements Callbacks {
         this.foreignContext = nullArray([
             getInitialForeignContext(options.startingForeignContext),
         ]);
+
+        // the fragment's context element decides the tokenizer's initial
+        // state, but only in HTML content
+        const context = options.fragmentContext;
+        if (
+            context !== undefined &&
+            this.htmlMode &&
+            this.foreignContext[0] === ForeignContext.None
+        ) {
+            const script = this.isScriptingEnabled();
+            if (context === "title" || context === "textarea") {
+                this.tokenizer.startTextContext("rcdata", context);
+            } else if (
+                context === "style" ||
+                context === "xmp" ||
+                context === "iframe" ||
+                context === "noembed" ||
+                context === "noframes" ||
+                (context === "noscript" && script)
+            ) {
+                this.tokenizer.startTextContext("rawtext", context);
+            } else if (context === "script") {
+                this.tokenizer.startTextContext("script", context);
+            } else if (context === "plaintext") {
+                this.tokenizer.startTextContext("plaintext", context);
+            }
+        }
         this.cbs.onparserinit?.(this);
     }
 
@@ -402,8 +449,19 @@ export class Parser implements Callbacks {
      * @param name Name of the pseudo selector.
      */
     protected isVoidElement(name: string): boolean {
-        return this.htmlMode && voidElements.has(name);
+        return (
+            this.htmlMode &&
+            (this.forcedHtml ||
+                this.foreignContext[0] === ForeignContext.None) &&
+            voidElements.has(name)
+        );
     }
+
+    /**
+     * The element just opened broke out of foreign content and is an HTML
+     * element, whatever the seeded context below the stack says.
+     */
+    private forcedHtml = false;
 
     /**
      * Read a tag name from the buffer.
@@ -473,7 +531,26 @@ export class Parser implements Callbacks {
             return;
         }
 
-        const impliesClose = this.htmlMode && openImpliesClose.get(name);
+        // the foreign-content breakout: an HTML tag like <p> or <img> inside
+        // <svg> leaves foreign content before it is inserted
+        this.forcedHtml =
+            this.htmlMode &&
+            this.foreignContext[0] !== ForeignContext.None &&
+            foreignBreakoutTags.has(name);
+        if (this.forcedHtml) {
+            while (
+                this.stack.length > 0 &&
+                this.foreignContext[0] !== ForeignContext.None
+            ) {
+                this.popElement(true);
+            }
+        }
+
+        const impliesClose =
+            this.htmlMode &&
+            (this.forcedHtml ||
+                this.foreignContext[0] === ForeignContext.None) &&
+            openImpliesClose.get(name);
 
         if (impliesClose) {
             while (this.stack.length > 0 && impliesClose.has(this.stack[0])) {
@@ -483,24 +560,64 @@ export class Parser implements Callbacks {
         if (!this.isVoidElement(name)) {
             Array_unshift(this.stack, name);
 
-            if (this.htmlMode) {
-                if (name === "svg") {
-                    Array_unshift(this.foreignContext, ForeignContext.Svg);
-                } else if (name === "math") {
-                    Array_unshift(this.foreignContext, ForeignContext.MathML);
-                } else if (htmlIntegrationElements.has(name)) {
-                    Array_unshift(this.foreignContext, ForeignContext.None);
-                }
-            }
+            if (this.htmlMode) this.pushContext(name, this.forcedHtml);
         }
         this.cbs.onopentagname?.(name);
         if (this.cbs.onopentag) this.attribs = Object_create(null);
+    }
+
+    /**
+     * One foreign-context entry per open element, so the top entry always
+     * describes the element the next token will go inside of.
+     */
+    private pushContext(name: string, forcedHtml: boolean): void {
+        const parent = this.foreignContext[0];
+        let next = ForeignContext.None;
+
+        if (!forcedHtml) {
+            if (parent === ForeignContext.Svg) {
+                next = svgHtmlIntegrationPoints.has(name)
+                    ? ForeignContext.None
+                    : ForeignContext.Svg;
+            } else if (parent === ForeignContext.MathML) {
+                next =
+                    mathmlTextIntegrationPoints.has(name) ||
+                    name === "annotation-xml"
+                        ? ForeignContext.None
+                        : ForeignContext.MathML;
+            } else if (name === "svg") {
+                next = ForeignContext.Svg;
+            } else if (name === "math") {
+                next = ForeignContext.MathML;
+            }
+        }
+
+        Array_unshift(this.foreignContext, next);
     }
 
     private endOpenTag(isImplied: boolean) {
         this.startIndex = this.openTagStart;
 
         if (this.attribs) {
+            // annotation-xml is an HTML integration point only for an HTML
+            // encoding; anything else keeps its children in MathML
+            if (
+                this.htmlMode &&
+                this.tagname === "annotation-xml" &&
+                this.foreignContext[0] === ForeignContext.None &&
+                this.foreignContext[1] === ForeignContext.MathML
+            ) {
+                const encoding = this.attribs.encoding;
+                const lowered =
+                    encoding === undefined ? "" : String_toLowerCase(encoding);
+                if (
+                    lowered !== "text/html" &&
+                    lowered !== "application/xhtml+xml"
+                ) {
+                    this.foreignContext[0] = ForeignContext.MathML;
+                }
+            }
+
             this.cbs.onopentag?.(this.tagname, this.attribs, isImplied);
             this.attribs = null;
         }
@@ -594,11 +711,8 @@ export class Parser implements Callbacks {
     private popElement(implied: boolean): void {
         // biome-ignore lint/style/noNonNullAssertion: The element is guaranteed to exist.
         const element = Array_shift(this.stack)!;
-        if (
-            this.htmlMode &&
-            (foreignContextElements.has(element) ||
-                htmlIntegrationElements.has(element))
-        ) {
+        // every element that was pushed has one context entry above the seed
+        if (this.htmlMode && this.foreignContext.length > 1) {
             Array_shift(this.foreignContext);
         }
         this.cbs.onclosetag?.(element, implied);

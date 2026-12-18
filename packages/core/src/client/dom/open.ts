@@ -1,5 +1,6 @@
 import { GlobalScope, ScramjetClient } from "@client/index";
 import { openWindowSteps } from "@client/helpers";
+import { entryFor } from "@client/shared/incumbency";
 import { Arguments, Returns, Type } from "@client/webidl";
 
 export default function (client: ScramjetClient, _self: Self) {
@@ -14,12 +15,18 @@ export default function (client: ScramjetClient, _self: Self) {
 			target?: string,
 			features?: string
 		): Window | null {
-			// through the receiver rather than a captured `self`: the steps run
-			// against the window the call named, so `other.open(...)` opens
-			// relative to `other` the way it does natively
+			// The steps resolve their URL against the *entry* settings object,
+			// which is the caller's realm - not the realm of the function the
+			// page happened to reach (`parent.open()` from a frame is still the
+			// frame's call), and not the receiver's. The incumbent is that
+			// caller; the native used is its realm's copy, because a function
+			// runs in the realm it was created in and that is what the browser
+			// attributes the call to.
+			const entry = entryFor(client) ?? client;
+
 			return openWindowSteps(
-				client,
-				new client.native.window(this).open,
+				entry,
+				new entry.native.window(entry.global).open,
 				url,
 				target,
 				features

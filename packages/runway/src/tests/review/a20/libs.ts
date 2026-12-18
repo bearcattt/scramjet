@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import { serverTest } from "../../../testcommon.ts";
 import { readFileSync } from "node:fs";
 
@@ -5,7 +6,7 @@ import { readFileSync } from "node:fs";
 // the test origin), compared against bare Chrome.
 
 const CDN = "https://cdn.jsdelivr.net/npm";
-const LIBDIR = "/home/velzie/.cache/sjreview/scratch-a20/libs";
+const LIBDIR = scratch("/home/velzie/.cache/sjreview/scratch-a20/libs");
 
 const PDF = (() => {
 	// a minimal one-page PDF with the text "Hello rv20"

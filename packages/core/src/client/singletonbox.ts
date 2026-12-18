@@ -38,6 +38,11 @@ export class SingletonBox {
 	objectPrototypes: _Map<object, ScramjetClient> = new _Map();
 	locations: _Map<Location, ScramjetClient> = new _Map();
 	functions: _Map<typeof Function, ScramjetClient> = new _Map();
+	/**
+	 * Each realm's `Function.prototype`, to trace a callback back to the realm
+	 * it was created in - a bound function keeps its target's prototype.
+	 */
+	functionPrototypes: _Map<object, ScramjetClient> = new _Map();
 	writeRewriters: _WeakMap<Document, IncrementalHtmlRewriter> = new _WeakMap(
 		[]
 	);
@@ -200,6 +205,11 @@ export class SingletonBox {
 	 * https://html.spec.whatwg.org/multipage/webappapis.html#backup-incumbent-settings-object-stack
 	 */
 	backupincumbents: ScramjetClient[] = [];
+	/**
+	 * Entry settings objects for host callbacks currently running, innermost
+	 * last - a listener invoked by the browser starts a new entry.
+	 */
+	entries: ScramjetClient[] = [];
 
 	/**
 	 * The members that read the incumbent, as installed - see `installBind`
@@ -229,6 +239,7 @@ export class SingletonBox {
 		this.locations.set(global.location, client);
 		this.histories.set(global.history, client);
 		this.functions.set(global.Function, client);
+		this.functionPrototypes.set(global.Function.prototype, client);
 		this.objectPrototypes.set(global.Object.prototype, client);
 		client.id = `client-${this.nextClientId++}`;
 		this.clientIds.set(client.id, client);

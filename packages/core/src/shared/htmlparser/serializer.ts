@@ -129,10 +129,15 @@ function getEscaper(
  * @param data String to escape.
  */
 export const escapeAttribute: (data: string) => string = getEscaper(
-	/["&\u00A0]/g,
+	// the spec's escapingString only names &, nbsp and ", but Chrome escapes
+	// the angle brackets in attribute values too, and a proxy has to look
+	// like the browser it runs in
+	/["&<>\u00A0]/g,
 	new SafeMap([
 		[34, "&quot;"],
 		[38, "&amp;"],
+		[60, "&lt;"],
+		[62, "&gt;"],
 		[160, "&nbsp;"],
 	])
 );
@@ -289,7 +294,9 @@ function formatAttributes(
 	attributes: { [name: string]: unknown },
 	xmlMode: XmlMode
 ) {
-	const encode = xmlMode ? encodeXML : escapeAttribute;
+	// only a real XML document escapes the XML way; foreign content inside
+	// an HTML document is serialized with HTML's own escaping
+	const encode = xmlMode === true ? encodeXML : escapeAttribute;
 
 	const keys = Object_keys(attributes);
 	let output = "";
@@ -433,8 +440,9 @@ function renderTag(element: Element, xmlMode: XmlMode) {
 		tag += ` ${attribs}`;
 	}
 
-	// In XML mode or foreign mode, childless elements self-close
-	if (element.children.length === 0 && xmlMode) {
+	// Only a real XML document self-closes: foreign content inside an HTML
+	// document still needs its end tag (`<svg></svg>`, never `<svg/>`)
+	if (element.children.length === 0 && xmlMode === true) {
 		tag += "/>";
 	} else {
 		tag += ">";
@@ -460,7 +468,7 @@ function renderText(element: Text, xmlMode: XmlMode) {
 			unencodedElements.has((element.parent as Element).name)
 		)
 	) {
-		data = xmlMode ? encodeXML(data) : escapeText(data);
+		data = xmlMode === true ? encodeXML(data) : escapeText(data);
 	}
 
 	return data;

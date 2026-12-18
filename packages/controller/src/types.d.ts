@@ -1,11 +1,13 @@
 import type { RawHeaders } from "@mercuryworkshop/proxy-transports";
 import type { CONTROLLERFRAME } from "./symbols";
 import type { Frame } from ".";
-export type BodyType =
+import type { ChunkedStream } from "./streamfallback";
+export type RequestBodyType =
 	| string
 	| ArrayBuffer
 	| Blob
 	| ReadableStream<Uint8Array<ArrayBufferLike>>;
+export type ResponseBodyType = RequestBodyType | ChunkedStream;
 
 export type TransferRequest = {
 	rawUrl: string;
@@ -15,7 +17,7 @@ export type TransferRequest = {
 	mode: RequestMode;
 	referrer: string;
 	method: string;
-	body: BodyType | null;
+	body: RequestBodyType | null;
 	cache: RequestCache;
 	forceCrossOriginIsolated: boolean;
 	initialHeaders: RawHeaders;
@@ -24,7 +26,7 @@ export type TransferRequest = {
 };
 
 export type TransferResponse = {
-	body: BodyType;
+	body: ResponseBodyType;
 	headers: RawHeaders;
 	status: number;
 	statusText: string;

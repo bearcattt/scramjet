@@ -36,7 +36,10 @@ function rewriteUrlOptionsForFetch(init: Record<string, unknown>) {
 	return {
 		// `fetch()` and `new Request()` both default mode to "cors" per spec.
 		mode: (init.mode as string | undefined) ?? "cors",
-		credentials: init.credentials === "include" ? "include" : undefined,
+		credentials:
+			init.credentials === "include" || init.credentials === "omit"
+				? init.credentials
+				: undefined,
 	};
 }
 
@@ -436,6 +439,18 @@ export default function (client: ScramjetClient, self: Self) {
 		static konstructor(input: RequestInfo, requestInit?: RequestInit) {
 			const init = readRequestInit(requestInit, { construct: "Request" });
 			if (typeof input === "string") {
+				// The native's own check runs on the URL it is handed, and we
+				// hand it a proxy URL - the credentials would ride inside the
+				// encoded path and never be seen. Do the check first, on the
+				// page's URL, with the native's error.
+				// https://fetch.spec.whatwg.org/#dom-request
+				const target = new _URL(input, client.meta.base);
+				if (target.username || target.password) {
+					throw client.errors.typeError({
+						construct: "Request",
+						detail: `Request cannot be constructed from a URL that includes credentials: ${target.href}`,
+					});
+				}
 				input = client.rewriteUrl(input, rewriteUrlOptionsForFetch(init));
 			}
 

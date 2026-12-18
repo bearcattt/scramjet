@@ -77,12 +77,7 @@ export default function (client: ScramjetClient, self: any) {
 	del("HIDConnectionEvent");
 	del("HIDInputReportEvent");
 
-	// Navigation API (not chrome only but it's really annoying to implement)
-	del("navigation");
-	del("NavigateEvent");
-	del("NavigationActivation");
-	del("NavigationCurrentEntryChangeEvent");
-	del("NavigationDestination");
-	del("NavigationHistoryEntry");
-	del("NavigationTransition");
+	// The Navigation API used to be deleted here as Chrome-only. It is in
+	// every engine now, and `dom/navigation.ts` rewrites the URLs it exposes
+	// instead of hiding it.
 }

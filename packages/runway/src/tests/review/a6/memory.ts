@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 import http from "http";
 import { playwrightTest, type Test } from "../../../testcommon.ts";
 
@@ -186,7 +187,7 @@ export default [
 			}
 			const out = openSync(
 				process.env.RV6_SNAP_OUT ||
-					"/home/velzie/.cache/sjreview/scratch-a6/snap.heapsnapshot",
+					scratch("/home/velzie/.cache/sjreview/scratch-a6/snap.heapsnapshot"),
 				"w"
 			);
 			cdp.on("HeapProfiler.addHeapSnapshotChunk", (e: any) =>

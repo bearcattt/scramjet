@@ -175,3 +175,109 @@ interface CookieListItem {
 	sameSite?: CookieSameSite;
 	partitioned?: boolean;
 }
+
+/**
+ * The Navigation API. lib.dom (TypeScript 5.9) declares only
+ * `NavigationHistoryEntry` and `NavigationActivation` of it, so the rest lives
+ * here. Types are the spec's, trimmed to what scramjet touches.
+ *
+ * https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigation-api
+ */
+type NavigationHistoryBehavior = "auto" | "push" | "replace";
+type NavigationFocusReset = "after-transition" | "manual";
+type NavigationScrollBehavior = "after-transition" | "manual";
+type NavigationInterceptHandler = () => Promise<void> | void;
+
+interface NavigationResult {
+	committed: Promise<NavigationHistoryEntry>;
+	finished: Promise<NavigationHistoryEntry>;
+}
+interface NavigationOptions {
+	info?: any;
+}
+interface NavigationNavigateOptions extends NavigationOptions {
+	state?: any;
+	history?: NavigationHistoryBehavior;
+}
+interface NavigationReloadOptions extends NavigationOptions {
+	state?: any;
+}
+interface NavigationUpdateCurrentEntryOptions {
+	state: any;
+}
+interface NavigationInterceptOptions {
+	handler?: NavigationInterceptHandler;
+	focusReset?: NavigationFocusReset;
+	scroll?: NavigationScrollBehavior;
+}
+
+interface NavigationDestination {
+	readonly key: string;
+	readonly id: string;
+	readonly url: string;
+	readonly index: number;
+	readonly sameDocument: boolean;
+	getState(): any;
+}
+
+interface NavigationTransition {
+	readonly navigationType: NavigationType;
+	readonly from: NavigationHistoryEntry;
+	readonly finished: Promise<void>;
+}
+
+interface NavigationCurrentEntryChangeEvent extends Event {
+	readonly navigationType: NavigationType | null;
+	readonly from: NavigationHistoryEntry;
+}
+
+interface Navigation extends EventTarget {
+	entries(): NavigationHistoryEntry[];
+	readonly currentEntry: NavigationHistoryEntry | null;
+	updateCurrentEntry(options: NavigationUpdateCurrentEntryOptions): void;
+	readonly transition: NavigationTransition | null;
+	readonly activation: NavigationActivation | null;
+	readonly canGoBack: boolean;
+	readonly canGoForward: boolean;
+	traverseTo(key: string, options?: NavigationOptions): NavigationResult;
+	back(options?: NavigationOptions): NavigationResult;
+	forward(options?: NavigationOptions): NavigationResult;
+	navigate(url: string, options?: NavigationNavigateOptions): NavigationResult;
+	reload(options?: NavigationReloadOptions): NavigationResult;
+	onnavigate: ((this: Navigation, event: NavigateEvent) => any) | null;
+	onnavigatesuccess: ((this: Navigation, event: Event) => any) | null;
+	onnavigateerror: ((this: Navigation, event: ErrorEvent) => any) | null;
+	oncurrententrychange:
+		| ((this: Navigation, event: NavigationCurrentEntryChangeEvent) => any)
+		| null;
+}
+// eslint-disable-next-line no-var
+declare var Navigation: {
+	prototype: Navigation;
+	new (): Navigation;
+};
+
+interface NavigateEvent extends Event {
+	readonly navigationType: NavigationType;
+	readonly destination: NavigationDestination;
+	readonly canIntercept: boolean;
+	readonly userInitiated: boolean;
+	readonly hashChange: boolean;
+	readonly signal: AbortSignal;
+	readonly formData: FormData | null;
+	readonly downloadRequest: string | null;
+	readonly info: any;
+	intercept(options?: NavigationInterceptOptions): void;
+	scroll(): void;
+}
+// eslint-disable-next-line no-var
+declare var NavigateEvent: {
+	prototype: NavigateEvent;
+	new (type: string, eventInit?: any): NavigateEvent;
+};
+
+// eslint-disable-next-line no-var
+declare var NavigationDestination: {
+	prototype: NavigationDestination;
+	new (): NavigationDestination;
+};

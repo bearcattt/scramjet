@@ -255,7 +255,15 @@ export default function (client: ScramjetClient, _self: Self) {
 	 * page wrote - `selectNodeContents` on one would put the end past the end.
 	 */
 	const pageOffset = (container: Node, offset: number): number => {
-		if (!isText(container) || !isRawText(parentOf(container))) return offset;
+		// A boundary we cannot read natively is not one of ours to clamp. This
+		// happens on sites that hand a Range-like object to the getter: the
+		// native would raise its own error, and turning a range read into a
+		// page-wide crash is worse than answering with the offset it gave us.
+		try {
+			if (!isText(container) || !isRawText(parentOf(container))) return offset;
+		} catch {
+			return offset;
+		}
 		const length = text.data(container as CharacterData).length;
 
 		return offset > length ? length : offset;

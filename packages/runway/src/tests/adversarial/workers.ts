@@ -211,9 +211,6 @@ export default [
 
 	// ------------------------------------------------------------------
 	workerTest(
-		// KNOWN FAILURE: self.origin inside a worker reports the proxy origin
-		// rather than the site's. Workers use it for postMessage targetOrigin
-		// checks and for building absolute URLs.
 		"workers-self-origin",
 		`
 			${ASK}

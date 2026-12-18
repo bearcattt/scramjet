@@ -82,7 +82,10 @@ const LIB = `
 		for (const k of ["href", "src", "action", "formAction", "poster", "data", "srcset", "ping", "cite", "background"]) {
 			try {
 				const v = e[k];
-				if (typeof v === "string") o[k] = v;
+				// the harness appends a random #runway_token, and the two runs
+				// never share one - a document URL is still worth comparing
+				// without it
+				if (typeof v === "string") o[k] = v.replace(/runway_token=[^&]*/, "runway_token=TOKEN");
 				else if (v && typeof v === "object" && "baseVal" in v) o[k] = ["anim", v.baseVal];
 			} catch (err) { o[k] = "!" + err.name; }
 		}

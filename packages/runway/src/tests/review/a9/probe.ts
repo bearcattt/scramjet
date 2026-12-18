@@ -1,3 +1,4 @@
+import { scratch } from "../scratch.ts";
 // rv9 probe: load PROBE_URL, dump every frame's state + errors with stacks.
 import { writeFileSync } from "node:fs";
 import { playwrightTest } from "../../../testcommon.ts";
@@ -71,7 +72,7 @@ const exports_default = [
 			out.ms = Date.now() - t0;
 			writeFileSync(
 				process.env.PROBE_OUT ??
-					"/home/velzie/.cache/sjreview/scratch-a9/probe.json",
+					scratch("/home/velzie/.cache/sjreview/scratch-a9/probe.json"),
 				JSON.stringify(out, null, 1)
 			);
 		},

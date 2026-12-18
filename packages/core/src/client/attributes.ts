@@ -32,6 +32,7 @@ import type { ScramjetClient } from "@client/index";
 import { htmlRules } from "@/shared/htmlRules";
 import {
 	SCRIPT_SOURCE_ATTRIBUTE,
+	STYLE_SOURCE_ATTRIBUTE,
 	eventAttributes,
 	eventHandlerPrelude,
 } from "@rewriters/html";
@@ -62,10 +63,11 @@ const INTERNAL_PREFIX = "scramjet-attr";
 const MIRROR_PREFIX = "scramjet-attr-";
 
 /**
- * Where a script element's original source is kept, in base64. The name is the
- * HTML rewriter's; both ends of the round trip have to agree on it.
+ * Where a script element's original source is kept, in base64 - and a style
+ * element's, under its own name. The names are the HTML rewriter's; both ends
+ * of the round trip have to agree on them.
  */
-export { SCRIPT_SOURCE_ATTRIBUTE };
+export { SCRIPT_SOURCE_ATTRIBUTE, STYLE_SOURCE_ATTRIBUTE };
 
 /** The HTML namespace, for the spec's "is in the HTML namespace" tests. */
 export const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
@@ -136,7 +138,12 @@ export function mirrorAttributeName(qualifiedName: string): string {
  */
 export function mirroredAttributeName(internalName: string): string | null {
 	if (!isInternalAttribute(internalName)) return null;
-	if (internalName === SCRIPT_SOURCE_ATTRIBUTE) return "";
+	if (
+		internalName === SCRIPT_SOURCE_ATTRIBUTE ||
+		internalName === STYLE_SOURCE_ATTRIBUTE
+	) {
+		return "";
+	}
 	if (!String_startsWith(internalName, MIRROR_PREFIX)) return "";
 
 	return String_substring(internalName, MIRROR_PREFIX.length);
@@ -280,14 +287,27 @@ export class AttributeLayer {
 		);
 	}
 
-	/** The rule for this attribute on this element, or null if it isn't rewritten. */
-	rewriter(element: Element, qualifiedName: string): AttributeRewriter | null {
+	/**
+	 * The rule for this attribute on this element, or null if it isn't
+	 * rewritten.
+	 *
+	 * `fold` is the HTML case-insensitivity of `setAttribute` and the parser,
+	 * both of which lowercase the name before the document holds it. A
+	 * `setAttributeNS` write does not: it stores the name as written, so
+	 * `"SRC"` is a different attribute from `"src"` and must not be rewritten
+	 * as the image's source.
+	 */
+	rewriter(
+		element: Element,
+		qualifiedName: string,
+		fold = true
+	): AttributeRewriter | null {
 		const client = this.client;
-		// keyed on the lowercased attribute name and on the element's *local*
-		// name, which is the spelling the HTML rewriter matches against too.
-		// `tagName` would uppercase every HTML element, and lowercasing that in
-		// turn would never match `linearGradient`
-		const name = String_toLowerCase(qualifiedName);
+		// keyed on the attribute name and on the element's *local* name, which
+		// is the spelling the HTML rewriter matches against too. `tagName`
+		// would uppercase every HTML element, and lowercasing that in turn
+		// would never match `linearGradient`
+		const name = fold ? String_toLowerCase(qualifiedName) : qualifiedName;
 		const tag = this.localName(element);
 
 		for (let i = 0; i < htmlRules.length; i++) {
@@ -336,7 +356,7 @@ export class AttributeLayer {
 	): AttributeRewriter | null {
 		const name = ruleAttributeName(namespace, qualifiedName);
 
-		return name === null ? null : this.rewriter(element, name);
+		return name === null ? null : this.rewriter(element, name, false);
 	}
 
 	/**
@@ -705,16 +725,27 @@ export class AttributeLayer {
 	 * `xlink:href` is not in the null namespace, and its mirror must not make
 	 * it look as though it were.
 	 */
-	strippedNode(element: Element, localName: string): Attr | null {
+	strippedNode(
+		element: Element,
+		localName: string,
+		caseSensitive = false
+	): Attr | null {
 		if (isInternalAttribute(localName)) return null;
 		if (this.raw.has(element, localName)) return null;
 
-		return (
-			this.standIn(element, localName) ??
-			new this.client.native.Element(element).getAttributeNode(
-				mirrorAttributeName(localName)
-			)
-		);
+		const standIn = this.standIn(element, localName);
+		if (standIn) return standIn;
+
+		const nElement = new this.client.native.Element(element);
+		const mirror = mirrorAttributeName(localName);
+		if (!caseSensitive) return nElement.getAttributeNode(mirror);
+
+		// `getAttributeNode` folds case on an HTML element, which is right for
+		// `getAttribute` and wrong for every `...NS` lookup: those are
+		// case-sensitive by definition, so only an exactly-named mirror counts
+		if (!this.raw.has(element, mirror)) return null;
+
+		return nElement.getAttributeNodeNS(null, mirror);
 	}
 
 	/**
