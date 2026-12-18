@@ -283,6 +283,7 @@ export default function (client: ScramjetClient, self: Self) {
 	 */
 	if (iswindow) {
 		const standin = function (event: any): any {
+
 			// the page can call this too, with anything at all. Only a real
 			// event goes on: `standInFor` trusts what it is handed to be one,
 			// and a made-up object answering `isTrusted` with true would be
@@ -305,6 +306,33 @@ export default function (client: ScramjetClient, self: Self) {
 			configurable: false,
 			enumerable: false,
 		});
+	}
+
+	/**
+	 * Called at the top of every rewritten inline event handler.
+	 *
+	 * The browser compiles the handler in its element's document realm and
+	 * invokes it as a host callback, so that realm is the entry settings
+	 * object while the body runs. The body runs synchronously after this
+	 * returns, and a microtask pops the entry when it is done.
+	 */
+	const entry = function (): void {
+		const entries = client.box.entries;
+		const depth = entries.length;
+		entries[depth] = client;
+		new client.native.window(self).queueMicrotask(() => {
+			if (entries.length > depth) entries.length = depth;
+		});
+	};
+
+	Object_defineProperty(self, client.config.globals.entryfn, {
+		value: entry,
+		writable: false,
+		configurable: false,
+		enumerable: false,
+	});
+
+	if (iswindow) {
 	}
 
 	/**

@@ -13,6 +13,7 @@
 import { GlobalScope, ScramjetClient } from "@client/index";
 import { Type } from "@client/webidl";
 import { isGeneratedFrameName } from "@client/helpers";
+import { String_startsWith } from "@/shared/snapshot";
 
 // before any script of the page's can read the name
 export const order = -10;
@@ -23,6 +24,9 @@ export default function (client: ScramjetClient, _self: Self) {
 	client.Intercept(class extends GlobalScope {
 		@Type("DOMString")
 		static get name(): string {
+			const stored = client.box.pageNames.get(this as object);
+			if (stored !== undefined) return stored;
+
 			const name: string = new client.native.window(this).name;
 
 			return isGeneratedFrameName(name) ? "" : name;
@@ -30,7 +34,21 @@ export default function (client: ScramjetClient, _self: Self) {
 
 		@Type("DOMString")
 		static set name(value: string) {
-			new client.native.window(this).name = value;
+			const name = String(value);
+			// a leading "_" makes it a keyword: the browser resolves `_top`
+			// before it ever looks at a browsing context's name, so a frame
+			// named like one could never be targeted by it - and writing it
+			// natively would capture the keyword for the real top instead of
+			// the emulated one. The page reads its own name back, the router
+			// keeps the generated one.
+			if (String_startsWith(name, "_")) {
+				client.box.pageNames.set(this as object, name);
+
+				return;
+			}
+
+			client.box.pageNames.delete(this as object);
+			new client.native.window(this).name = name;
 		}
 	});
 }

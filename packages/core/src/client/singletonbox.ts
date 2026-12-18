@@ -36,6 +36,12 @@ export class SingletonBox {
 	 */
 	historyUrls: _WeakMap<ScramjetClient, _Map<string, string>> = new _WeakMap();
 	objectPrototypes: _Map<object, ScramjetClient> = new _Map();
+	/**
+	 * Names a page gave its window that are keyword-shaped (leading "_"), and
+	 * so can never be target names. Kept here instead of in the native name,
+	 * which the router has to keep usable.
+	 */
+	pageNames: _WeakMap<object, string> = new _WeakMap();
 	locations: _Map<Location, ScramjetClient> = new _Map();
 	functions: _Map<typeof Function, ScramjetClient> = new _Map();
 	/**

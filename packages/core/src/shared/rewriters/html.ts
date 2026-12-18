@@ -842,16 +842,19 @@ export function eventHandlerPrelude(
 	element: string,
 	attribute: string
 ): string {
+	// every rewritten handler is a host callback of its element's realm
+	let prelude = `${context.config.globals.entryfn}();`;
+
 	if (
 		Array_indexOf(windowHandlerElements, element) === -1 ||
 		Array_indexOf(standInHandlers, attribute) === -1
 	) {
-		return "";
+		return prelude;
 	}
 
 	const standin = context.config.globals.standinfn;
 
-	return `if((event=${standin}(event))===${standin})return;`;
+	return prelude + `if((event=${standin}(event))===${standin})return;`;
 }
 
 export const eventAttributes = [

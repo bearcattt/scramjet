@@ -482,17 +482,9 @@ export class TextLayer {
 		// answers for it
 		this.recordSource(element, text);
 
-		// replace-all keeps the first Text child and removes the rest, so the
-		// removed ones have left the element by the time this returns
-		const old = this.textChildren(element);
-		const oldSources: (string | undefined)[] = [];
-		for (let i = 0; i < old.length; i++) oldSources[i] = this.sources.get(old[i]);
-
 		new this.client.native.Node(element).textContent = rewrite
 			? rewrite(text)
 			: text;
-
-		for (let i = 0; i < old.length; i++) this.release(old[i], oldSources[i]);
 
 		const child = this.firstChild(element);
 		if (child) this.sources.set(child as CharacterData, text);

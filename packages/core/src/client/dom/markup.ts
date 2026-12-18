@@ -508,7 +508,12 @@ export default function (client: ScramjetClient, _self: Self) {
 					String(string),
 					"Element.prototype.insertAdjacentHTML",
 					context,
-					target as Element
+					// beforebegin on the document element has a Document for a
+					// parent, which the native refuses with
+					// NoModificationAllowedError - only an element is a context
+					target !== null && text.type(target) === 1
+						? (target as Element)
+						: undefined
 				)
 			);
 		}

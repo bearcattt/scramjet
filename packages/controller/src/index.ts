@@ -48,6 +48,8 @@ export type Config = {
 	injectPath: string;
 	wasmPath: string;
 	virtualWasmPath: string;
+	/** The worker init module, served through the frame's prefix. */
+	virtualInitPath: string;
 	codec: Record<"encode" | "decode", (input: string) => string>;
 };
 
@@ -57,6 +59,7 @@ export const config: Config = {
 	injectPath: "/controller/controller.inject.js",
 	wasmPath: "/scramjet/scramjet.wasm",
 	virtualWasmPath: "scramjet.wasm.js",
+	virtualInitPath: "scramjet-init.js",
 	codec: {
 		encode: (url: string) => {
 			if (!url) return url;
@@ -303,6 +306,18 @@ export class Controller {
 					return [
 						{
 							body: this.wasmPayload,
+							status: 200,
+							statusText: "OK",
+							headers: [["Content-Type", "application/javascript"]],
+						},
+						[],
+					];
+				}
+
+				if (path === frame.prefix + this.config.virtualInitPath) {
+					return [
+						{
+							body: frame.workerInit(),
 							status: 200,
 							statusText: "OK",
 							headers: [["Content-Type", "application/javascript"]],
@@ -741,29 +756,13 @@ export class Frame {
 		error: FrameErrorHooks;
 	};
 
-	get context(): ScramjetContext {
-		return {
-			config: this.scramjetConfig,
-			prefix: new URL(this.prefix, location.href),
-			cookieJar: this.controller.cookieJar,
-			interface: {
-				getInjectScripts: yieldGetInjectScripts(
-					this.controller.config,
-					this.scramjetConfig,
-					new URL(this.prefix, location.href),
-					this.controller.cookieJar,
-					this.controller.config.codec.encode,
-					this.controller.config.codec.decode
-				),
-				getWorkerInjectScripts: (meta, type, script) => {
-					let str = "";
-
-					str += script(this.controller.config.scramjetPath);
-					str += script(this.prefix + this.controller.config.virtualWasmPath);
-					str += script(
-						"data:text/javascript;charset=utf-8;base64," +
-							base64Encode(`
-					(()=>{
+	/**
+	 * The code that hooks a scramjet client inside a worker. Served as its own
+	 * module for module workers (see `virtualInitPath`) and as a data: URL for
+	 * classic ones.
+	 */
+	workerInit(): string {
+		return `(()=>{
 						const { ScramjetClient, CookieJar, setWasm } = $scramjet;
 
 						setWasm(Uint8Array.from(atob(self.WASM), (c) => c.charCodeAt(0)));
@@ -787,9 +786,39 @@ export class Frame {
 						});
 
 						client.hook();
-					})();
-					`)
-					);
+					})();`;
+	}
+
+	get context(): ScramjetContext {
+		return {
+			config: this.scramjetConfig,
+			prefix: new URL(this.prefix, location.href),
+			cookieJar: this.controller.cookieJar,
+			interface: {
+				getInjectScripts: yieldGetInjectScripts(
+					this.controller.config,
+					this.scramjetConfig,
+					new URL(this.prefix, location.href),
+					this.controller.cookieJar,
+					this.controller.config.codec.encode,
+					this.controller.config.codec.decode
+				),
+				getWorkerInjectScripts: (meta, type, script) => {
+					let str = "";
+
+					str += script(this.controller.config.scramjetPath);
+					str += script(this.prefix + this.controller.config.virtualWasmPath);
+
+					// a module worker cannot import a data: URL - Chrome refuses
+					// it with an empty error event - so the init is served
+					// through the frame's prefix as a module of its own, which
+					// is evaluated after the imports above and before the body
+					str += type
+						? script(this.prefix + this.controller.config.virtualInitPath)
+						: script(
+								"data:text/javascript;charset=utf-8;base64," +
+									base64Encode(this.workerInit())
+							);
 
 					return str;
 				},

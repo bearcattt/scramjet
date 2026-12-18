@@ -137,7 +137,7 @@ export function basicTest(props: {
 			return new Promise((resolve) => {
 				server = http.createServer((req, res) => {
 					if (req.url === "/") {
-						res.writeHead(200, { "Content-Type": "text/html" });
+						res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
 						res.end(`
 							<!DOCTYPE html>
 							<html>
@@ -217,7 +217,7 @@ export function htmlTest(props: {
 			return new Promise((resolve) => {
 				server = http.createServer((req, res) => {
 					if (req.url === "/") {
-						res.writeHead(200, { "Content-Type": "text/html" });
+						res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
 						res.end(props.html);
 					} else {
 						res.writeHead(404);
@@ -382,7 +382,7 @@ export function serverTest(props: {
 				(req, res) => {
 					if (props.js) {
 						if (req.url === "/") {
-							res.writeHead(200, { "Content-Type": "text/html" });
+							res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
 							res.end(`
 							<!DOCTYPE html>
 							<html>
@@ -500,7 +500,7 @@ export function multiFrameTest(props: {
 								<iframe src="http://localhost:${server.port}/${subframe}"></iframe>
 							`);
 						}
-						res.writeHead(200, { "Content-Type": "text/html" });
+						res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
 						res.end(`
 							<!DOCTYPE html>
 							<html>

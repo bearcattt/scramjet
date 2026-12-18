@@ -64,6 +64,8 @@ export interface ScramjetConfig {
 		rewritefn: string;
 		metafn: string;
 		pushsourcemapfn: string;
+	/** Records an inline event handler as a host callback entry. */
+	entryfn: string;
 		registerrealmfn: string;
 		standinfn: string;
 		trysetfn: string;
