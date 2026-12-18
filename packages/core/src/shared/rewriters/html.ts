@@ -14,6 +14,7 @@ import { type NullArray, nullArray } from "@/shared/htmlparser/safe";
 import { URLMeta, frozenBaseUrl, rewriteUrl } from "@rewriters/url";
 import { rewriteCss, unrewriteCss } from "@rewriters/css";
 import { rewriteJs } from "@rewriters/js";
+import { incumbencyMode } from "@/shared/incumbency";
 import { rewriteImportMap } from "@rewriters/importmap";
 import { ScramjetContext } from "@/shared";
 import { htmlRules } from "@/shared/htmlRules";
@@ -93,7 +94,7 @@ function replaceAttribute(
 	attribs: Record<string, string>,
 	from: string,
 	to: string,
-	value: string
+	value: string,
 ) {
 	const keys = Object_keys(attribs);
 	const values: string[] = [];
@@ -147,7 +148,7 @@ export class IncrementalHtmlRewriter {
 	constructor(
 		private readonly context: ScramjetContext,
 		private readonly meta: URLMeta,
-		private readonly htmlcontext: HtmlContext
+		private readonly htmlcontext: HtmlContext,
 	) {
 		this.parser = new Parser(this.builder, {
 			startingForeignContext: htmlcontext.foreignContext,
@@ -220,7 +221,7 @@ export class IncrementalHtmlRewriter {
 				node,
 				this.context,
 				this.meta,
-				this.htmlcontext
+				this.htmlcontext,
 			);
 			this.rewrittenNodes[index] = rewritten;
 		}
@@ -245,7 +246,7 @@ function rewriteHtmlInner(
 	html: string | ChildNode,
 	context: ScramjetContext,
 	meta: URLMeta,
-	htmlcontext: HtmlContext
+	htmlcontext: HtmlContext,
 ) {
 	if (typeof html !== "string") {
 		html = render(html);
@@ -266,7 +267,7 @@ function rewriteHtmlInner(
 			htmlcontext,
 			origHtml: html,
 		},
-		undefined
+		undefined,
 	);
 	traverseParsedHtml(root, context, meta);
 
@@ -334,12 +335,12 @@ function rewriteHtmlInner(
 			meta,
 			root,
 			htmlcontext,
-			script
+			script,
 		);
 
 		if (isQuirky) {
 			dbg.warn(
-				`detected quirky document structure parsing @ ${meta.origin.href}!`
+				`detected quirky document structure parsing @ ${meta.origin.href}!`,
 			);
 			// Weird document structure could get page scripts loaded before our
 			// inject scripts, so they go as early as possible -- but AFTER the
@@ -393,7 +394,7 @@ function rewriteHtmlInner(
 			htmlcontext,
 			origHtml: html,
 		},
-		props
+		props,
 	);
 
 	if (props.setRawHtml !== undefined) {
@@ -407,7 +408,7 @@ export function rewriteHtml(
 	html: string,
 	context: ScramjetContext,
 	meta: URLMeta,
-	htmlcontext: HtmlContext
+	htmlcontext: HtmlContext,
 ) {
 	const before = Performance_now();
 	const ret = rewriteHtmlInner(html, context, meta, htmlcontext);
@@ -429,7 +430,7 @@ export function unrewriteHtml(
 	html: string,
 	foreignContext?: ForeignContext,
 	context?: ScramjetContext,
-	xmlMode?: boolean
+	xmlMode?: boolean,
 ) {
 	// Nothing of the proxy's in it - no mirror, no rewritten URL - means the
 	// parse and the render would hand back exactly this string. That is most
@@ -507,12 +508,12 @@ export function unrewriteHtml(
 			if (renamed) {
 				// back in the page's order: the mirrors were standing where
 				// their attributes were
-				for (let index = 0; index < keys.length; index++) delete attribs[keys[index]];
+				for (let index = 0; index < keys.length; index++)
+					delete attribs[keys[index]];
 				for (let index = 0; index < ordered.length; index++) {
 					attribs[ordered[index][0]] = ordered[index][1];
 				}
 			}
-
 
 			const child = node.children[0];
 			if (node.name === "style" && child !== undefined && "data" in child) {
@@ -587,7 +588,7 @@ function traverseParsedHtml(
 	node: AnyNode,
 	context: ScramjetContext,
 	meta: URLMeta,
-	tree: TreeContext = { foreign: "none", templates: 0 }
+	tree: TreeContext = { foreign: "none", templates: 0 },
 ): AnyNode {
 	if (node.type !== ElementType.Tag) {
 		if ("children" in node) traverseChildren(node, context, meta, tree);
@@ -626,7 +627,7 @@ function traverseParsedHtml(
 					value,
 					context,
 					meta,
-					(name) => attribs[name] || null
+					(name) => attribs[name] || null,
 				);
 
 				if (v === null) {
@@ -655,7 +656,7 @@ function traverseParsedHtml(
 				meta,
 				false,
 				undefined,
-				eventHandlerPrelude(context, node.name, attr)
+				eventHandlerPrelude(context, node.name, attr),
 			) as string;
 		}
 	}
@@ -665,7 +666,7 @@ function traverseParsedHtml(
 
 	if (node.name === "style" && hasText) {
 		attribs[STYLE_SOURCE_ATTRIBUTE] = bytesToBase64(
-			TextEncoder_encode(text.data)
+			TextEncoder_encode(text.data),
 		);
 		text.data = rewriteCss(text.data, context, meta);
 	}
@@ -679,7 +680,7 @@ function traverseParsedHtml(
 		// the page reads its own map back, and the client resolves `import()`
 		// against it - both from the source, not the rewritten map
 		attribs[SCRIPT_SOURCE_ATTRIBUTE] = bytesToBase64(
-			TextEncoder_encode(text.data)
+			TextEncoder_encode(text.data),
 		);
 		try {
 			text.data = rewriteImportMap(text.data, context, meta);
@@ -692,7 +693,7 @@ function traverseParsedHtml(
 			"type" in attribs ? attribs.type : undefined,
 			"language" in attribs ? attribs.language : undefined,
 			"type" in attribs,
-			"language" in attribs
+			"language" in attribs,
 		);
 		if (isScriptType(scriptBlockType)) {
 			let js = text.data;
@@ -705,7 +706,7 @@ function traverseParsedHtml(
 				"(inline script element)",
 				context,
 				meta,
-				module
+				module,
 			) as string;
 		}
 	}
@@ -734,7 +735,7 @@ function childTree(node: Element, tree: TreeContext): TreeContext {
 		node.name === "annotation-xml" &&
 		(node.attribs.encoding !== undefined
 			? ["text/html", "application/xhtml+xml"].includes(
-					String_toLowerCase(node.attribs.encoding)
+					String_toLowerCase(node.attribs.encoding),
 				)
 			: false)
 	) {
@@ -748,7 +749,7 @@ function traverseChildren(
 	node: Document | Element | CDATA,
 	context: ScramjetContext,
 	meta: URLMeta,
-	tree: TreeContext
+	tree: TreeContext,
 ) {
 	for (let index = 0; index < node.children.length; index++) {
 		const child = node.children[index];
@@ -767,7 +768,7 @@ function traverseChildren(
 export function rewriteSrcset(
 	srcset: string,
 	context: ScramjetContext,
-	meta: URLMeta
+	meta: URLMeta,
 ) {
 	const isSpace = (c: string) =>
 		c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
@@ -840,10 +841,15 @@ const windowHandlerElements = ["body", "frameset"];
 export function eventHandlerPrelude(
 	context: ScramjetContext,
 	element: string,
-	attribute: string
+	attribute: string,
 ): string {
-	// every rewritten handler is a host callback of its element's realm
-	let prelude = `${context.config.globals.entryfn}();`;
+	// Under `pst` an inline handler is a host callback of its element's realm,
+	// and has to record that entry. The stamp modes record the realm on every
+	// rewritten call instead, and the handler's own source stays the page's.
+	let prelude =
+		incumbencyMode(context) === "pst"
+			? `${context.config.globals.entryfn}();`
+			: "";
 
 	if (
 		Array_indexOf(windowHandlerElements, element) === -1 ||
