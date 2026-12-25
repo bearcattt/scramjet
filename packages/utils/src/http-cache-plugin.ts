@@ -125,7 +125,7 @@ function parseCacheControl(value: string | null): CacheControlDirectives {
 function freshnessLifetimeSeconds(
 	headers: Headers,
 	cc: CacheControlDirectives,
-	dateMs: number
+	dateMs: number,
 ): number | null {
 	if (cc["s-maxage"] !== undefined) return cc["s-maxage"];
 	if (cc["max-age"] !== undefined) return cc["max-age"];
@@ -170,7 +170,7 @@ function isCacheableMethod(method: string): boolean {
 function responseIsStorable(
 	status: number,
 	headers: Headers,
-	method: string
+	method: string,
 ): boolean {
 	// Entries are keyed as GETs: a HEAD's would answer the next GET with no body.
 	if (method !== "GET") return false;
@@ -189,7 +189,7 @@ function responseIsStorable(
 /** Build a synthetic cache-key Request keyed by the *underlying* URL. */
 function buildCacheKeyRequest(
 	parsedUrl: string,
-	headers: ScramjetHeaders
+	headers: ScramjetHeaders,
 ): Request {
 	const native = new Headers();
 	for (const [k, v] of headers.toRawHeaders()) {
@@ -204,7 +204,7 @@ function buildCacheKeyRequest(
 
 /** Rebuild a Headers object from the BareResponse's rawHeaders array. */
 function nativeHeadersFromRaw(
-	raw: ReadonlyArray<readonly [string, string]>
+	raw: ReadonlyArray<readonly [string, string]>,
 ): Headers {
 	const h = new Headers();
 	for (const [k, v] of raw) {
@@ -242,8 +242,8 @@ function splitBody(
 	body: ReadableStream<Uint8Array>,
 	store: (
 		body: ReadableStream<Uint8Array>,
-		cancelled: AbortSignal
-	) => Promise<void>
+		cancelled: AbortSignal,
+	) => Promise<void>,
 ): ReadableStream<Uint8Array> {
 	const [forPage, forCache] = body.tee();
 	const reader = forPage.getReader();
@@ -251,7 +251,7 @@ function splitBody(
 	const { signal } = cancel;
 	const stored = store(
 		forCache.pipeThrough(new TransformStream(), { signal }),
-		signal
+		signal,
 	);
 
 	return new ReadableStream<Uint8Array>({
@@ -280,7 +280,7 @@ function buildStorableResponse(
 	body: ReadableStream<Uint8Array> | null,
 	status: number,
 	statusText: string,
-	rawHeaders: ReadonlyArray<readonly [string, string]>
+	rawHeaders: ReadonlyArray<readonly [string, string]>,
 ): Response {
 	const native = nativeHeadersFromRaw(rawHeaders);
 	native.set(STORED_AT_HEADER, String(Date.now()));
@@ -344,7 +344,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 
 			const cache = await this.openCache();
 			const stored = await cache.match(
-				buildCacheKeyRequest(ctx.parsed.url.href, req.initialHeaders)
+				buildCacheKeyRequest(ctx.parsed.url.href, req.initialHeaders),
 			);
 			if (!stored) {
 				return;
@@ -352,7 +352,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 
 			const storedAt = parseInt(
 				stored.headers.get(STORED_AT_HEADER) ?? "0",
-				10
+				10,
 			);
 			const cc = parseCacheControl(stored.headers.get("cache-control"));
 
@@ -410,7 +410,7 @@ export class HttpCachePlugin extends ManagedPlugin {
 					status: stored.status,
 					statusText: stored.statusText,
 					headers,
-				})
+				}),
 			);
 
 			this.cameFromCache.set(req, true);
@@ -441,19 +441,19 @@ export class HttpCachePlugin extends ManagedPlugin {
 
 			const cacheKey = buildCacheKeyRequest(
 				ctx.parsed.url.href,
-				req.initialHeaders
+				req.initialHeaders,
 			);
 
 			const { status, statusText, rawHeaders } = props.response;
 			const store = async (
 				body: ReadableStream<Uint8Array> | null,
-				cancelled?: AbortSignal
+				cancelled?: AbortSignal,
 			) => {
 				try {
 					const cache = await this.openCache();
 					await cache.put(
 						cacheKey,
-						buildStorableResponse(body, status, statusText, rawHeaders)
+						buildStorableResponse(body, status, statusText, rawHeaders),
 					);
 				} catch (err) {
 					// if nothing read it, the page's copy could not be cancelled
@@ -466,7 +466,9 @@ export class HttpCachePlugin extends ManagedPlugin {
 				}
 			};
 
-			if (NULL_BODY_STATUSES.has(status) || !props.response.body) {
+			const original = props.response;
+			const body = original.body;
+			if (NULL_BODY_STATUSES.has(status) || !body) {
 				await store(null);
 				return;
 			}
@@ -475,13 +477,12 @@ export class HttpCachePlugin extends ManagedPlugin {
 			// other into the cache. Draining it first held the page's copy
 			// back until the whole body had downloaded, which for a document
 			// is its first byte arriving after its last.
-			const original = props.response;
 			const replacement = BareResponse.fromNativeResponse(
-				new Response(splitBody(original.body, store), {
+				new Response(splitBody(body, store), {
 					status,
 					statusText,
 					headers,
-				})
+				}),
 			);
 			// rebuilt from the raw header list, not through a native Headers:
 			// that round trip collapses repeated fields (all but the first
