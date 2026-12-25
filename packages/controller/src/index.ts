@@ -881,22 +881,40 @@ export class Frame {
 	}
 
 	back() {
-		this.element.contentWindow?.history.back();
+		try {
+			this.element.contentWindow?.history.back();
+		} catch {
+			// the frame may be cross-origin (e.g. an initial data: or opaque document)
+		}
 	}
 
 	forward() {
-		this.element.contentWindow?.history.forward();
+		try {
+			this.element.contentWindow?.history.forward();
+		} catch {
+			// the frame may be cross-origin (e.g. an initial data: or opaque document)
+		}
 	}
 
 	reload() {
-		this.element.contentWindow?.location.reload();
+		try {
+			this.element.contentWindow?.location.reload();
+		} catch {
+			// the frame may be cross-origin (e.g. an initial data: or opaque document)
+		}
 	}
 
 	go(url: string) {
 		// resolve against the frame's document, not the shell page: a relative
 		// URL resolved against the shell would become a proxy-origin URL that
-		// `unrewriteUrl` later rejects
-		const currentUrl = this.element.contentWindow?.location.href;
+		// `unrewriteUrl` later rejects. Reading a cross-origin frame's location
+		// (an initial data: or opaque document) throws SecurityError.
+		let currentUrl: string | undefined;
+		try {
+			currentUrl = this.element.contentWindow?.location.href;
+		} catch {
+			currentUrl = undefined;
+		}
 		const base =
 			currentUrl && currentUrl !== "about:blank"
 				? new URL(unrewriteUrl(currentUrl, this.context))
