@@ -193,6 +193,8 @@ export async function doHandleFetch(
 		if (initiatorOriginUrl)
 			location.searchParams.set(QP.initiatorOrigin, initiatorOriginUrl.origin);
 		if (parsed.isModule) location.searchParams.set(QP.isModule, "module");
+		if (parsed.fetchCredentialsOmit)
+			location.searchParams.set(QP.credentials, "omit");
 		// a frame is still a frame after its redirect
 		if (parsed.isIframe) location.searchParams.set(QP.isIframe, "1");
 
@@ -348,6 +350,9 @@ async function handleCookies(
 	parsed: ScramjetFetchParsed,
 	rawHeaders: RawHeaders
 ) {
+	// credentials: omit ignores Set-Cookie as well as not sending any
+	if (parsed.fetchCredentialsOmit) return;
+
 	const cookies = [];
 
 	for (const [key, value] of rawHeaders) {

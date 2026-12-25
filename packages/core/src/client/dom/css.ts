@@ -1,5 +1,5 @@
 import { cssMayHoldUrl, rewriteCss, unrewriteCss } from "@rewriters/css";
-import { ScramjetClient } from "@client/index";
+import { GlobalScope, ScramjetClient } from "@client/index";
 import {
 	Object_getOwnPropertyDescriptor,
 	Object_getOwnPropertyNames,
@@ -120,6 +120,13 @@ export default function (client: ScramjetClient, self: Self) {
 
 	// https://drafts.csswg.org/cssom/#the-cssstylesheet-interface
 	client.Intercept(class extends CSSStyleSheet {
+		@Type("USVString?")
+		get href(): string | null {
+			const href = super.href;
+
+			return href === null ? null : client.unrewriteUrl(href);
+		}
+
 		@Arguments("CSSOMString", "optional unsigned long index = 0")
 		@Returns("unsigned long")
 		insertRule(rule: string, index?: number): number {
@@ -163,23 +170,11 @@ export default function (client: ScramjetClient, self: Self) {
 		}
 	});
 
-	// https://drafts.css-houdini.org/css-typed-om-1/#cssstylevalue
-	if ("CSSStyleValue" in self) {
-		client.Intercept(class extends CSSStyleValue {
-			@Arguments("USVString", "USVString")
-			@Returns("CSSStyleValue")
-			static parse(property: string, cssText: string): CSSStyleValue {
-				// Keep the parsed value in the page's URL space.
-				// CSSStyleDeclaration.setProperty rewrites it on the way in, so
-				// parse().toString() reads like Chrome while setting it still
-				// loads through the proxy.
-				return super.parse(property, cssText);
-			}
-
-			@Arguments("USVString", "USVString")
-			@Returns("sequence<CSSStyleValue>")
-			static parseAll(property: string, cssText: string): CSSStyleValue[] {
-				return super.parseAll(property, cssText);
+	if ("CSSImportRule" in self) {
+		client.Intercept(class extends CSSImportRule {
+			@Type("USVString")
+			get href(): string {
+				return client.unrewriteUrl(super.href);
 			}
 		});
 	}
@@ -324,21 +319,6 @@ export default function (client: ScramjetClient, self: Self) {
 	};
 
 	/**
-	 *   correct but extremely expensive proxy
-	 *
-	 *   client.Intercept(class extends GlobalScope {
-	 *     @Arguments("Element", "optional CSSOMString?")
-	 *     @Returns("CSSStyleDeclaration")
-	 *     static getComputedStyle(elt: Element, pseudoElt?: string | null) {
-	 *       return wrapStyleDeclaration(
-	 *         "CSSStyleProperties",
-	 *         nGlobal.getComputedStyle(elt, pseudoElt)
-	 *       );
-	 *     }
-	 *   });
-	 */
-
-	/**
 	 * Every `style` attribute is `[SameObject, PutForwards=cssText]`, so deduplicate it here
 	 *
 	 * `PutForwards=cssText` is why none of the interceptors below declare a
@@ -356,6 +336,20 @@ export default function (client: ScramjetClient, self: Self) {
 
 		return wrapper;
 	};
+
+	client.Intercept(class extends GlobalScope {
+		@Arguments("Element", "optional CSSOMString?")
+		@Returns("CSSStyleDeclaration")
+		static getComputedStyle(
+			elt: Element,
+			pseudoElt?: string | null
+		): CSSStyleDeclaration {
+			return inlineStyle(
+				"CSSStyleProperties",
+				new client.native.window(this).getComputedStyle(elt, pseudoElt)
+			);
+		}
+	});
 
 	/** An element's own inline declaration, remembered as belonging to it. */
 	const elementStyle = (element: Element, declaration: CSSStyleDeclaration) => {

@@ -503,6 +503,9 @@ export class ScramjetClient {
 
 	/** The attribute layer: every attribute read and write goes through it. */
 	attributes: AttributeLayer;
+
+	/** This realm's Storage wrapper, shared by storage and StorageEvent. */
+	storageWrap?: (area: Storage) => Storage;
 	/** The text layer: a script's and a style's source, and the text around them. */
 	text: TextLayer;
 

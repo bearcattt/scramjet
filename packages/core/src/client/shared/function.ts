@@ -27,7 +27,13 @@ function rewriteFunction<T extends string, U extends "construct" | "apply">(
 		`return ${stringifiedFunction}`,
 		"(function proxy)"
 	);
-	ctx.return(ctx.fn(content)());
+	// The wrapper is always a synchronous function, even when the interceptor
+	// is AsyncFunction / GeneratorFunction / AsyncGeneratorFunction: using the
+	// intercepted constructor here would turn the wrapper body into a promise
+	// or generator and return that instead of the function it should make.
+	const nativeFunction = new client.native.window(client.global).Function;
+	const wrapper = ctx.fn === nativeFunction ? ctx.fn : nativeFunction;
+	ctx.return(wrapper(content)());
 }
 
 export default function (client: ScramjetClient, _self: Self) {

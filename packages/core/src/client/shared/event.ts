@@ -126,6 +126,15 @@ export default function (client: ScramjetClient, self: Self) {
 				url(this: StorageEvent) {
 					return client.unrewriteUrl(this.url);
 				},
+				storageArea(this: StorageEvent) {
+					// read the native getter directly: the intercepted
+					// StorageEvent.prototype.storageArea already wraps once, and
+					// wrapping that wrapper would break identity
+					const area = new client.native.StorageEvent(this).storageArea;
+					if (!area) return null;
+
+					return client.storageWrap ? client.storageWrap(area) : area;
+				},
 			},
 		},
 	};
@@ -288,17 +297,14 @@ export default function (client: ScramjetClient, self: Self) {
 	 *
 	 * `this` is the object, never `currentTarget` - that is the callable
 	 * branch of the same algorithm, which `addEventListener` hands over as-is.
-	 * A missing or non-callable `handleEvent` throws out of the listener, which
-	 * the dispatch reports the same way it reports the native's own TypeError.
+	 * A missing or non-callable `handleEvent` is ignored, per WebIDL's
+	 * "call a user object's operation" (it returns without calling anything,
+	 * and without reporting an exception).
 	 */
 	const objectListener = (listener: EventListenerObject) =>
 		function (event: Event) {
 			const handleEvent = Reflect_get(listener, "handleEvent");
-			if (typeof handleEvent !== "function") {
-				throw client.errors.typeError({
-					detail: "The listener's handleEvent is not a function.",
-				});
-			}
+			if (typeof handleEvent !== "function") return undefined;
 
 			return Reflect_apply(handleEvent, listener, [event]);
 		};

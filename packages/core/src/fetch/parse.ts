@@ -231,6 +231,7 @@ export function parseRequest(
 		fetchReferrerOrigin: params.referrerOrigin || undefined,
 		// TODO: should really just be a boolean
 		fetchCredentialsInclude: params.credentials === "include",
+		fetchCredentialsOmit: params.credentials === "omit",
 		fetchMode,
 		destination,
 		isIframe: params.isIframe === "1",

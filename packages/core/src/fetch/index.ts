@@ -70,6 +70,8 @@ export interface ScramjetFetchParsed {
 
 	// was the request made with credentials=include?
 	fetchCredentialsInclude?: boolean;
+	// was the request made with credentials=omit?
+	fetchCredentialsOmit?: boolean;
 
 	// tracks RequestInit.mode if set
 	fetchMode?: RequestMode;

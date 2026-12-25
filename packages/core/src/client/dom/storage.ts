@@ -1,6 +1,7 @@
 import { ScramjetClient, type Trap } from "@client/index";
-import { Arguments, Returns, Type } from "@client/webidl";
+import { Arguments, Constructor, Returns, Type } from "@client/webidl";
 import {
+	Object_create,
 	Object_getPrototypeOf,
 	Object_keys,
 	Reflect_defineProperty,
@@ -299,6 +300,50 @@ export default function (client: ScramjetClient, self: Self) {
 			return wrap(ctx.get() as Storage);
 		},
 	};
+	client.storageWrap = wrap;
 	client.Trap("localStorage", trap);
 	client.Trap("sessionStorage", trap);
+
+	if ("StorageEvent" in self) {
+		client.Intercept(class extends StorageEvent {
+			@Constructor("DOMString", "optional StorageEventInit")
+			static konstructor(
+				type: string,
+				eventInitDict?: StorageEventInit
+			): StorageEvent {
+				if (
+					eventInitDict === null ||
+					eventInitDict === undefined ||
+					(typeof eventInitDict !== "object" &&
+						typeof eventInitDict !== "function")
+				) {
+					return new this(type, eventInitDict);
+				}
+				// storageArea natively brand-checks a real Storage, while the
+				// page holds our wrapper: unwrap it in a dictionary view read
+				// by the native in its own order.
+				const unproxy = client.box.unproxy;
+				const view = new Proxy(Object_create(null), {
+					get(_target, key) {
+						const value = Reflect_get(eventInitDict, key, eventInitDict);
+						if (key === "storageArea" && value) {
+							return unproxy.get(value) ?? value;
+						}
+
+						return value;
+					},
+				});
+
+				return new this(type, view);
+			}
+
+			@Type("Storage?")
+			get storageArea(): Storage | null {
+				const area = super.storageArea;
+				if (!area) return null;
+
+				return client.storageWrap ? client.storageWrap(area) : area;
+			}
+		});
+	}
 }
