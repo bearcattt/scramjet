@@ -182,6 +182,8 @@ type Init = {
 	codecEncode: (input: string) => string;
 	codecDecode: (input: string) => string;
 	initHeaders: RawHeaders;
+	/** CSP policies collected from the document's meta elements at rewrite time. */
+	cspPolicies?: string[];
 	/** document.referrer, for a document the proxy served. */
 	referrer?: string;
 };
@@ -190,6 +192,7 @@ export function load(init: Init) {
 	if (SCRAMJETCLIENT in globalThis) {
 		((globalThis as any)[SCRAMJETCLIENT] as ScramjetClient).syncDocumentInit({
 			initHeaders: init.initHeaders,
+			cspPolicies: init.cspPolicies,
 			referrer: init.referrer,
 			cookies: init.cookies,
 		});
@@ -353,6 +356,7 @@ class ExecutionContextWrapper {
 				return context.client;
 			},
 			initHeaders: this.init.initHeaders,
+			cspPolicies: this.init.cspPolicies,
 			referrer: this.init.referrer,
 		});
 		const frameInitContext = {

@@ -29,7 +29,15 @@ export function rewriteWorkers(
 	if (flagEnabled("encapsulateWorkers", context)) {
 		// TODO: check if there's already a sourceURL/sourcemap before appending another?
 		rewritten += `//# sourceURL=${url}`;
-		str += script(b64(rewritten as string));
+		if (isModule) {
+			// A data: module has an opaque origin, so its static imports are
+			// CORS requests back to the proxy (which answers without ACAO) and
+			// the worker dies before running. The injected imports are already
+			// at the top, so the rewritten module source can follow directly.
+			str += rewritten as string;
+		} else {
+			str += script(b64(rewritten as string));
+		}
 	} else {
 		str += rewritten;
 	}

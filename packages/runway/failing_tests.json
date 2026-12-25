@@ -1,7 +1,6 @@
 {
 	"tests": [
 		"cookies-twitter",
-		"csp-srcdoc-eval-removed-meta",
 		"cssurls-author-string-preserved",
 		"cssurls-cssom-write-serialization",
 		"cssurls-cssrule-style-property",
@@ -221,10 +220,7 @@
 		"eltext-style-write-paths",
 		"eltext-svg-script-text",
 		"eltext-svg-style-text",
-		"escapes-object-assign-window-location-javascript",
 		"escapes-postmessage-source-eval",
-		"escapes-reflect-set-document-location-javascript",
-		"escapes-reflect-set-location-javascript",
 		"escapes-xhr-response-document-html-img-onerror",
 		"escapes-xhr-response-document-xhtml-img-onerror",
 		"escapes-xhr-responsexml-xhtml-img-onerror",
@@ -327,7 +323,6 @@
 		"unsafeprops-proxy-get-trap-key",
 		"unsafeprops-proxy-set-trap-key",
 		"unsafeprops-super",
-		"workers-module-with-static-import",
 		"wpt-cookies-encoding-charset-html",
 		"wpt-cookies-prefix-__host-document-cookie-https-html",
 		"wpt-cookies-prefix-__secure-document-cookie-https-html",

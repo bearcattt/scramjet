@@ -111,6 +111,8 @@ export type ScramjetClientInit = {
 	shouldBlockMessageEvent?: (ev: MessageEvent) => boolean;
 	hookSubcontext: (self: Self, frame?: HTMLIFrameElement) => ScramjetClient;
 	initHeaders: RawHeaders;
+	/** CSP policies collected from the document's meta elements at rewrite time. */
+	cspPolicies?: string[];
 	/** document.referrer, for a document the proxy served. */
 	referrer?: string;
 };
@@ -512,6 +514,8 @@ export class ScramjetClient {
 	context: ScramjetContext;
 
 	initHeaders: ScramjetHeaders;
+	/** CSP policies collected from the document's meta elements at rewrite time. */
+	cspPolicies?: string[];
 
 	/**
 	 * document.referrer as the proxy worked it out when it served the
@@ -684,6 +688,7 @@ export class ScramjetClient {
 		this.context = init.context;
 		if (init.initHeaders)
 			this.initHeaders = ScramjetHeaders.fromRawHeaders(init.initHeaders);
+		this.cspPolicies = init.cspPolicies;
 		// the content security policy is this document's response's, not the
 		// one a client hooked early started out with
 		this.box.cspStates.delete(this);
@@ -773,8 +778,10 @@ export class ScramjetClient {
 		initHeaders: RawHeaders;
 		referrer?: string;
 		cookies?: string;
+		cspPolicies?: string[];
 	}) {
 		this.initHeaders = ScramjetHeaders.fromRawHeaders(init.initHeaders);
+		this.cspPolicies = init.cspPolicies;
 		// the content security policy is this document's response's, not the
 		// one a client hooked early started out with
 		this.box.cspStates.delete(this);

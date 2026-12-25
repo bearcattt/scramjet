@@ -29,10 +29,18 @@ function parse(value: string): Policy {
 export function initializeCsp(client: ScramjetClient): CspState {
 	const existing = client.box.cspStates.get(client);
 	if (existing) return existing;
+	const ownPolicies: Policy[] = [];
+	const header = client.initHeaders?.get("content-security-policy") ?? "";
+	const headerValues = String_split(header, ",");
+	for (let i = 0; i < headerValues.length; i++) {
+		ownPolicies[ownPolicies.length] = parse(headerValues[i]);
+	}
+	const metaPolicies = client.cspPolicies ?? [];
+	for (let i = 0; i < metaPolicies.length; i++) {
+		ownPolicies[ownPolicies.length] = parse(metaPolicies[i]);
+	}
 	const state: CspState = {
-		policies: (client.initHeaders?.get("content-security-policy") ?? "")
-			.split(",")
-			.map(parse),
+		policies: ownPolicies,
 		flush() {},
 	};
 	client.box.cspStates.set(client, state);
@@ -49,9 +57,12 @@ export function initializeCsp(client: ScramjetClient): CspState {
 			const inherited = policiesFor(parent);
 			// Copy the container, not a live link: subsequent parent policies do
 			// not change the initial document's policy container.
-			const copy: Policy[] = [];
-			for (let i = 0; i < inherited.length; i++) copy[i] = inherited[i];
-			state.policies = copy;
+			const combined: Policy[] = [];
+			for (let i = 0; i < inherited.length; i++) combined[i] = inherited[i];
+			for (let i = 0; i < ownPolicies.length; i++) {
+				combined[combined.length] = ownPolicies[i];
+			}
+			state.policies = combined;
 		}
 	}
 

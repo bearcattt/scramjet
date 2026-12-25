@@ -706,6 +706,56 @@ function yieldGetInjectScripts(
 					.join("")
 			);
 		}
+		const cspPolicies: string[] = [];
+		const getTag = (node: any) =>
+			node && node.type === "tag" ? node : null;
+		const collectMeta = (node: any) => {
+			const tag = getTag(node);
+			if (!tag || tag.name !== "meta") return;
+			const attribs = tag.attribs || {};
+			const equiv = attribs["http-equiv"];
+			if (
+				typeof equiv !== "string" ||
+				equiv.toLowerCase() !== "content-security-policy"
+			) {
+				return;
+			}
+			const value =
+				attribs["scramjet-attr-content"] ?? attribs["content"];
+			if (typeof value === "string" && value) {
+				cspPolicies[cspPolicies.length] = value;
+			}
+		};
+		const scanHead = (children: any[] | undefined) => {
+			if (!children) return;
+			for (let i = 0; i < children.length; i++) {
+				const tag = getTag(children[i]);
+				if (!tag) continue;
+				if (tag.name === "html" || tag.name === "head") {
+					scanHead(tag.children);
+					continue;
+				}
+				if (tag.name === "body") break;
+				if (tag.name === "meta") {
+					collectMeta(tag);
+					continue;
+				}
+				if (
+					tag.name === "script" ||
+					tag.name === "style" ||
+					tag.name === "link" ||
+					tag.name === "title" ||
+					tag.name === "base" ||
+					tag.name === "noscript" ||
+					tag.name === "template"
+				) {
+					continue;
+				}
+				break;
+			}
+		};
+		if (_root) scanHead((_root as any).children);
+
 		return [
 			script(config.scramjetPath),
 			script(prefix.href + config.virtualWasmPath),
@@ -723,6 +773,7 @@ function yieldGetInjectScripts(
 						codecEncode: ${codecEncode.toString()},
 						codecDecode: ${codecDecode.toString()},
 						initHeaders: ${JSON.stringify(htmlcontext.headers ?? [])},
+						cspPolicies: ${JSON.stringify(cspPolicies)},
 						referrer: ${JSON.stringify(htmlcontext.referrer)},
 					})
 				`)
