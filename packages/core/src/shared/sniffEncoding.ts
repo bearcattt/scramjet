@@ -11,7 +11,12 @@
  * https://encoding.spec.whatwg.org/#concept-encoding-get
  */
 
-import { Math_min, String_fromCharCode } from "./snapshot";
+import {
+	Math_min,
+	Object_hasOwn,
+	String_fromCharCode,
+	_Uint8Array,
+} from "./snapshot";
 
 // https://encoding.spec.whatwg.org/#concept-encoding-get
 // Maps all labels (lowercased, stripped of leading/trailing ASCII whitespace) to their encoding name.
@@ -336,7 +341,10 @@ const ENCODING_LABELS: Record<string, string> = {
  */
 export function getEncoding(label: string): string | null {
 	const trimmed = label.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
-	return ENCODING_LABELS[trimmed.toLowerCase()] ?? null;
+	const key = trimmed.toLowerCase();
+	// an own-property check: `ENCODING_LABELS["constructor"]` would otherwise
+	// answer with an inherited function and the decoder would throw
+	return Object_hasOwn(ENCODING_LABELS, key) ? ENCODING_LABELS[key] : null;
 }
 
 /**
@@ -615,6 +623,9 @@ export function prescanByteStream(
 ): string | null {
 	const end = Math_min(bytes.length, limit);
 	const pos = { value: 0 };
+	// the prescan only looks at the first `limit` bytes; attribute scanning gets
+	// a view bounded to them, so a <meta> straddling the boundary is not seen
+	const head = new _Uint8Array(bytes.buffer, bytes.byteOffset, end);
 
 	// Step 2: Prescan for UTF-16 XML declarations
 	if (
@@ -689,7 +700,7 @@ export function prescanByteStream(
 
 			// Attributes loop
 			while (true) {
-				const attr = getAttribute(bytes, pos);
+				const attr = getAttribute(head, pos);
 				if (!attr) break;
 
 				// Step 7: If already in list, skip
@@ -770,7 +781,7 @@ export function prescanByteStream(
 			}
 			// Get attributes until none
 			while (pos.value < end) {
-				const attr = getAttribute(bytes, pos);
+				const attr = getAttribute(head, pos);
 				if (!attr) break;
 			}
 			continue;

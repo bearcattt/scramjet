@@ -68,7 +68,10 @@ Removed because scramjet never used it:
   options and the element callback, plus the separate `script`/`style` node
   types (check `name` instead).
 - dom-serializer: every option except `xmlMode`. Output is always what
-  `{ encodeEntities: "utf8", decodeEntities: false }` produced.
+  `{ encodeEntities: "utf8", decodeEntities: false }` produced. In XML mode it
+  follows Chrome's XML serializer rather than dom-serializer's: HTML-namespace
+  elements that are not void keep their end tag, void ones are written
+  `<name />`, and only foreign content self-closes.
 
 ## Hardening rules
 

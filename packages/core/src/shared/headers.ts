@@ -1,5 +1,6 @@
 import { RawHeaders } from "@mercuryworkshop/proxy-transports";
 import {
+	Object_create,
 	String_startsWith,
 	String_substring,
 	String_toLowerCase,
@@ -149,7 +150,9 @@ const CHROME_NAVIGATION_ORDER = [
 ];
 
 export class ScramjetHeaders {
-	headers = {};
+	// no prototype: a header named "constructor" or "__proto__" is an ordinary
+	// header, and must neither answer from Object.prototype nor be dropped
+	headers: Record<string, string> = Object_create(null);
 
 	set(key: string, v: string) {
 		this.headers[key.toLowerCase()] = v;
@@ -238,19 +241,18 @@ export class ScramjetHeaders {
 	static fromRawHeaders(raw: RawHeaders): ScramjetHeaders {
 		const h = new ScramjetHeaders();
 		for (const [k, v] of raw) {
-			// two Content-Security-Policy fields are two policies, and two
-			// Accept-CH fields one list: each is read from the joined value.
-			// Any other repeat is left to the last, as it always was
 			const lk = k.toLowerCase();
-			if (
-				lk === "content-security-policy" ||
-				lk === "content-security-policy-report-only" ||
-				lk === "accept-ch" ||
-				lk === "critical-ch"
-			) {
-				h.append(k, v);
-			} else {
+			// https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine
+			// repeated fields are combined: ", " for everything, "; " for
+			// Cookie. set-cookie is the exception (it is never combined), and
+			// is read from the raw list by the cookie code anyway
+			if (lk === "set-cookie") {
 				h.set(k, v);
+			} else if (lk === "cookie") {
+				const prev = h.get(k);
+				h.set(k, prev === null ? v : `${prev}; ${v}`);
+			} else {
+				h.append(k, v);
 			}
 		}
 

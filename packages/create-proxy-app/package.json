@@ -17,6 +17,7 @@
 		"dist"
 	],
 	"devDependencies": {
+		"@types/fs-extra": "^11.0.4",
 		"@types/node": "^26.0.1"
 	},
 	"dependencies": {

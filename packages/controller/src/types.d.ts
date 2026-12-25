@@ -20,7 +20,7 @@ export type TransferRequest = {
 	forceCrossOriginIsolated: boolean;
 	initialHeaders: RawHeaders;
 	rawClientUrl?: string;
-	clientId?: string;
+	clientId: string;
 };
 
 export type TransferResponse = {

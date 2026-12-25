@@ -93,12 +93,15 @@ class RemoteTransport implements ProxyTransport {
 				[channel.port2]
 			)
 			.then((response) => {
-				console.log(response);
 				if (response.result === "success") {
 					onopen(response.protocol, response.extensions);
 				} else {
 					onerror(response.error);
 				}
+			})
+			.catch((error: unknown) => {
+				// without this the page's WebSocket never gets onerror/onclose
+				onerror(String(error));
 			});
 		port.onmessage = (ev) => {
 			const message = ev.data as WebSocketMessage;
@@ -196,16 +199,7 @@ export function load(init: Init) {
 	if (!("WASM" in self)) {
 		throw new Error("WASM not found in global scope!");
 	}
-	// every document decodes the whole rewriter, so not a callback per byte
-	const b64 = self.WASM as string;
-	let wasm: Uint8Array;
-	if (typeof (Uint8Array as any).fromBase64 === "function") {
-		wasm = (Uint8Array as any).fromBase64(b64);
-	} else {
-		const bin = atob(b64);
-		wasm = new Uint8Array(bin.length);
-		for (let i = 0; i < bin.length; i++) wasm[i] = bin.charCodeAt(i);
-	}
+	const wasm = Uint8Array.from(atob(self.WASM as string), (c) => c.charCodeAt(0));
 	delete (self as any).WASM;
 	setWasm(wasm);
 
@@ -298,7 +292,9 @@ class ExecutionContextWrapper {
 			isTopLevel = false;
 			let currentwin = this.global.window;
 			while (currentwin.parent !== currentwin) {
-				const currentclient = currentwin[SCRAMJETCLIENT];
+				const currentclient = (currentwin as any)[SCRAMJETCLIENT] as
+					| ScramjetClient
+					| undefined;
 				if (!currentclient) {
 					currentwin = currentwin.parent.window;
 					continue;

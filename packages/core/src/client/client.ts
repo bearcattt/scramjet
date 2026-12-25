@@ -29,7 +29,6 @@ import {
 import { iswindow } from "./entry";
 import { SingletonBox } from "./singletonbox";
 import { AttributeLayer } from "./attributes";
-import { rewriteJs } from "@rewriters/js";
 import { TextLayer } from "./text";
 import { ScramjetConfig } from "@/types";
 import { Tap } from "@/Tap";
@@ -44,11 +43,8 @@ import {
 	String_fromCharCode,
 	Reflect_ownKeys,
 	Reflect_apply,
-	Reflect_get,
-	Reflect_set,
 	Reflect_construct,
 	Object_getOwnPropertyDescriptor,
-	Object_hasOwn,
 	Object_defineProperty,
 	Object_defineProperties,
 	Math_random,
@@ -343,123 +339,28 @@ function findBox(global: Window, seen: Window[]): SingletonBox | null {
  *
  * Typed as `typeof Window` so members still check against lib.dom.
  *
- * Reach a native through `new client.native.window(this)`, not `super.x`. The
- * members have to be `static` (see `Intercept`: a global has no `.prototype`
- * for the instance half to be written to), and `super` in a static resolves
- * against the base's *static* side. That is `typeof Window`, which carries
- * `prototype` and a construct signature and none of Window's IDL members - so
- * `super.origin` is a type error. `Document.parseHTMLUnsafe` reads fine as
- * `super.parseHTMLUnsafe` because it genuinely is a static in lib.dom; nothing
- * on the global is.
+ * `super.x` does not work in one of these, in two independent ways, so reach
+ * the native through `new client.native.window(this)` instead:
  *
- * `client.native.window` is built by walking the global's whole prototype
- * chain - a worker's members are on `WorkerGlobalScope.prototype`, not the
- * global - and passing `this` keeps the receiver the page used, so the
- * native's own brand check still runs.
+ *   - Its members have to be `static` (see `Intercept`: a global has no
+ *     `.prototype` for the instance half to be written to), and `super` in a
+ *     static resolves against the base's *static* side. That is
+ *     `typeof Window`, which carries `prototype` and a construct signature and
+ *     none of Window's IDL members - so `super.origin` is a type error.
+ *     `Document.parseHTMLUnsafe` reads fine as `super.parseHTMLUnsafe` because
+ *     it genuinely is a static in lib.dom; nothing on the global is.
+ *   - `Intercept` builds the fake `super` object from the global's *own*
+ *     descriptors only. WebIDL puts a [Global] interface's members on the
+ *     global object itself, and Blink does that for a window - but a worker's
+ *     go on `WorkerGlobalScope.prototype`, which is not walked. So in a worker
+ *     `super.x` is `undefined` and silently does nothing, which is the worse
+ *     of the two failures.
+ *
+ * `client.native.window` has neither problem: `saveNatives` builds it by
+ * walking the whole prototype chain, and passing `this` keeps the receiver the
+ * page used, so the native's own brand check still runs.
  */
 export const GlobalScope = class {} as unknown as typeof Window;
-
-/** the longest URL {@link ScramjetClient.unrewriteUrl} remembers */
-const UNREWRITTEN_URL_MAX = 2048;
-/** how much, in characters, one remembered evaluated string may take up */
-const EVALUATED_ENTRY_MAX = 256 * 1024;
-/** and all of a client's, before it starts over */
-const EVALUATED_TOTAL_MAX = 2 * 1024 * 1024;
-
-/** what a `client.native` view wraps */
-// eslint-disable-next-line scramjet-core/no-globals -- evaluated at load
-const VIEW_TARGET = Symbol("native view target");
-
-/**
- * The class behind `client.native[name]`: `new View(object).member` reads,
- * writes or calls `name`'s native member on `object`.
- *
- * A view is a plain object, and its members live on one prototype per class,
- * each defined the first time anything asks for it - by the proxy at the
- * bottom of the chain, which is only ever reached for a member not defined
- * yet, and throws for one the interface does not have. A method is handed
- * out bound to the view's object, so it can be taken off and called later.
- */
-function nativeView(
-	prototype: string,
-	descriptors: Record<string | symbol, PropertyDescriptor>
-) {
-	const members = Object_create(null);
-	const define = (key: string | symbol): boolean => {
-		const desc = descriptors[key as string];
-		if (!desc) return false;
-		// only the fields it has: one it lacks would be read off
-		// `Object.prototype`, where a page's getter is called with the
-		// descriptor - and the raw native in it - as its receiver
-		const fn = Object_hasOwn(desc, "value") ? desc.value : undefined;
-		const get = Object_hasOwn(desc, "get") ? desc.get : undefined;
-		const set = Object_hasOwn(desc, "set") ? desc.set : undefined;
-		Object_defineProperty(members, key, {
-			// defining reads the fields left out off the prototype too
-			__proto__: null,
-			get:
-				typeof fn === "function"
-					? function (this: any) {
-							const object = this[VIEW_TARGET];
-							// constructible as well: `new global.EvalError(...)` builds
-							// the native one
-							return function (...args: any[]) {
-								return new.target
-									? Reflect_construct(fn, args)
-									: Reflect_apply(fn, object, args);
-							};
-						}
-					: get
-						? function (this: any) {
-								return Reflect_apply(get, this[VIEW_TARGET], []);
-							}
-						: () => undefined,
-			set: set
-				? function (this: any, value: any) {
-						Reflect_apply(set, this[VIEW_TARGET], [value]);
-					}
-				: () => {
-						throw new Error(
-							`No native setter ${String(key)} found for ${prototype}`
-						);
-					},
-		} as PropertyDescriptor);
-		return true;
-	};
-	Object_setPrototypeOf(
-		members,
-		new Proxy(Object_create(null), {
-			get(_target, key, receiver) {
-				if (!define(key)) {
-					throw new Error(
-						`No native method|getter ${String(key)} found for ${prototype}`
-					);
-				}
-				return Reflect_get(members, key, receiver);
-			},
-			set(_target, key, value, receiver) {
-				if (!define(key)) {
-					throw new Error(
-						`No native setter ${String(key)} found for ${prototype}`
-					);
-				}
-				return Reflect_set(members, key, value, receiver);
-			},
-		})
-	);
-	// a writable slot for the target, so the assignment below makes an own
-	// property on the view without reaching the proxy
-	Object_defineProperty(members, VIEW_TARGET, {
-		__proto__: null,
-		value: null,
-		writable: true,
-	} as PropertyDescriptor);
-	const View = function (this: any, object: any) {
-		this[VIEW_TARGET] = object;
-	} as unknown as new (object: any) => any;
-	View.prototype = members;
-	return View;
-}
 
 /**
  * https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank -
@@ -541,45 +442,60 @@ export class ScramjetClient {
 				// Each class closes over this client's fixed native descriptor table.
 				const cached = this.nativeClasses.get(prototype);
 				if (cached) return cached;
-				const descriptors = this.natives(prototype);
+				const descriptors = this.nativeStore.get(prototype);
 				if (!descriptors) {
 					throw new Error(`No native descriptors found for ${prototype}`);
 				}
-				const nativeClass = nativeView(prototype, descriptors);
+				const nativeClass = class {
+					constructor(object: any) {
+						return new Proxy(
+							{},
+							{
+								get(_target, method: string) {
+									const desc = descriptors[method];
+									if (!desc) {
+										throw new Error(
+											`No native method|getter ${method.toString()} found for ${prototype}`
+										);
+									}
+									if (typeof desc.value === "function") {
+										const fn = desc.value;
+
+										return new Proxy(fn, {
+											apply: (_t, _thisArg, args) =>
+												Reflect_apply(fn, object, args),
+										});
+									} else if (desc.get) {
+										// not `desc.get.call`: that looks `call` up on
+										// Function.prototype, which the page can replace
+										return Reflect_apply(desc.get, object, []);
+									}
+								},
+								set(_target, method: string, value: any) {
+									const desc = descriptors[method];
+									if (!desc || !desc.set) {
+										throw new Error(
+											`No native setter ${method.toString()} found for ${prototype}`
+										);
+									}
+									Reflect_apply(desc.set, object, [value]);
+									return true;
+								},
+							}
+						);
+					}
+				};
 				this.nativeClasses.set(prototype, nativeClass);
 				return nativeClass;
 			},
 		}
 	);
 	private nativeClasses = new _Map<string, any>();
-	private fakePrototypes = new _Map<object, object>();
-
-	/**
-	 * An object answering a native table's members as the prototype would,
-	 * chained like the table. Shared by every handler of an interface, and by
-	 * every interface below it.
-	 */
-	private fakePrototype(table: Record<string, PropertyDescriptor>): object {
-		let fake = this.fakePrototypes.get(table);
-		if (fake) return fake;
-		const parent = Object_getPrototypeOf(table);
-		fake = parent ? Object_create(this.fakePrototype(parent)) : {};
-		Object_defineProperties(fake, table);
-		this.fakePrototypes.set(table, fake!);
-		return fake!;
-	}
-	/** the tables {@link natives} has put together, by interface name */
 	nativeStore: Map<string, Record<string, PropertyDescriptor>> = new _Map();
-	private nativeProtos = new _Map<string, object>();
-	private nativeSnapshot = new _Map<
-		object,
-		[Record<string, PropertyDescriptor>, object | null]
-	>();
-	private nativeTables = new _Map<object, Record<string, PropertyDescriptor>>();
 
 	/**
-	 * The tables below chain to a null prototype, and not for tidiness. Each
-	 * chain ends at `Object.prototype`, whose descriptor map carries an enumerable
+	 * Both tables below are null-prototype, and not for tidiness. Each walk
+	 * ends at `Object.prototype`, whose descriptor map carries an enumerable
 	 * `__proto__` entry, and `Object_assign` copies with [[Set]] - so on an
 	 * ordinary object that last step ran `Object.prototype.__proto__`'s
 	 * *setter* and reparented the table to the descriptor object instead of
@@ -591,62 +507,29 @@ export class ScramjetClient {
 	 * there is no setter to find and the key is defined outright.
 	 */
 	saveNatives() {
-		// what each prototype holds, and what it inherits from, now - before
-		// the page can change either. The tables are put together from this
-		// when something asks for one, which is a hundred-odd interfaces of
-		// the seven hundred a realm has
-		const capture = (proto: any) => {
-			while (proto && !this.nativeSnapshot.has(proto)) {
-				const parent = Object_getPrototypeOf(proto);
-				this.nativeSnapshot.set(proto, [
-					Object_getOwnPropertyDescriptors(proto),
-					parent,
-				]);
-				proto = parent;
-			}
-		};
-
 		for (const key of drain(Object_getOwnPropertyNames(this.global))) {
 			const value = this.global[key];
 			if (typeof value === "function" && "prototype" in value) {
-				this.nativeProtos.set(key, value.prototype);
-				capture(value.prototype);
+				const natives = Object_create(null);
+				const walk = (proto: any) => {
+					const prototype = Object_getPrototypeOf(proto);
+					if (prototype) walk(prototype);
+					Object_assign(natives, Object_getOwnPropertyDescriptors(proto));
+				};
+				walk(value.prototype);
+				this.nativeStore.set(key, natives);
 			}
 		}
 
 		// handle both globals bound to the scope's prototype, and globals bound to the scope itself (e.g. window)
-		this.nativeProtos.set("window", this.global);
-		capture(this.global);
-	}
-
-	/**
-	 * The native descriptors of interface `name` (or "window", the global's),
-	 * own and inherited, as {@link saveNatives} found them.
-	 */
-	natives(name: string): Record<string, PropertyDescriptor> | undefined {
-		let table = this.nativeStore.get(name);
-		if (table) return table;
-		const proto = this.nativeProtos.get(name);
-		if (!proto) return undefined;
-		table = this.nativeTable(proto);
-		this.nativeStore.set(name, table);
-		return table;
-	}
-
-	// one table per prototype, holding its own descriptors and inheriting its
-	// parent's, so a prototype shared by many interfaces (Node, Element,
-	// HTMLElement, ...) is copied once rather than once per interface below it
-	private nativeTable(proto: object): Record<string, PropertyDescriptor> {
-		let table = this.nativeTables.get(proto);
-		if (table) return table;
-		// read by index: destructuring would ask the page's array iterator
-		const entry = this.nativeSnapshot.get(proto)!;
-		const descriptors = entry[0];
-		const parent = entry[1];
-		table = Object_create(parent ? this.nativeTable(parent) : null);
-		Object_assign(table, descriptors);
-		this.nativeTables.set(proto, table!);
-		return table!;
+		const globals = Object_create(null);
+		const walkGlobal = (object: any) => {
+			const prototype = Object_getPrototypeOf(object);
+			if (prototype) walkGlobal(prototype);
+			Object_assign(globals, Object_getOwnPropertyDescriptors(object));
+		};
+		walkGlobal(this.global);
+		this.nativeStore.set("window", globals);
 	}
 
 	constructor(
@@ -872,7 +755,7 @@ export class ScramjetClient {
 		this.box.trustedEvents.add(event);
 
 		return Reflect_apply(
-			this.natives("EventTarget").dispatchEvent.value,
+			this.nativeStore.get("EventTarget").dispatchEvent.value,
 			target,
 			[event]
 		);
@@ -1138,10 +1021,11 @@ export class ScramjetClient {
 
 			return;
 		}
-		const target = this.resolvePath(name as T);
+		const member = name as T;
+		const target = this.resolvePath(member);
 		if (!target) return;
 
-		this.RawProxy(target.owner, target.prop, handler, name);
+		this.RawProxy(target.owner, target.prop, handler, member);
 	}
 	/**
 	 * A named `apply`/`construct` pair for one intercepted member.
@@ -1683,10 +1567,11 @@ return { apply, construct };
 
 			return;
 		}
-		const target = this.resolvePath(name as T);
+		const member = name as T;
+		const target = this.resolvePath(member);
 		if (!target) return;
 
-		this.RawTrap(target.owner, target.prop, descriptor, name);
+		this.RawTrap(target.owner, target.prop, descriptor, member);
 	}
 
 	/**
@@ -1771,37 +1656,25 @@ return { apply, construct };
 		// failure rather than a runtime one.
 
 		// create a fake parent prototype for the handler, so that `super.method()` calls resolve to the native store versions
-		Object_setPrototypeOf(
-			handler.prototype,
-			this.fakePrototype(this.natives(classname)!)
-		);
+		const fakePrototype = {};
+		Object_defineProperties(fakePrototype, this.nativeStore.get(classname));
+		Object_setPrototypeOf(handler.prototype, fakePrototype);
 
 		// a static `super.x()` must reach the native, not whatever is installed
 		// on the live constructor now: a layer put on a static before this
 		// (an embedder's, before hook) is the slot's own callable, and calling
 		// that from the slot's base would come straight back in
-		if (isglobal) {
-			// the global's statics are its own members, which its native table
-			// already holds as they were before anything was installed - and
-			// copying a thousand of them for each declaration is most of what
-			// setting up a realm costs
-			Object_setPrototypeOf(
-				handler,
-				this.fakePrototype(this.natives("window")!)
-			);
-		} else {
-			const fakeStatics = {};
-			const statics = Object_getOwnPropertyDescriptors(baseclass);
-			const staticSlots = this.slots.get(baseclass);
-			if (staticSlots) {
-				for (const key of drain(Reflect_ownKeys(statics))) {
-					const slot = staticSlots.get(key);
-					if (slot) statics[key as any] = slot.native;
-				}
+		const fakeStatics = {};
+		const statics = Object_getOwnPropertyDescriptors(baseclass);
+		const staticSlots = this.slots.get(baseclass);
+		if (staticSlots) {
+			for (const key of drain(Reflect_ownKeys(statics))) {
+				const slot = staticSlots.get(key);
+				if (slot) statics[key as any] = slot.native;
 			}
-			Object_defineProperties(fakeStatics, statics);
-			Object_setPrototypeOf(handler, fakeStatics);
 		}
+		Object_defineProperties(fakeStatics, statics);
+		Object_setPrototypeOf(handler, fakeStatics);
 
 		/**
 		 * One half of `Intercept`'s implementation of a member, as the
@@ -2082,70 +1955,8 @@ return { apply, construct };
 		return rewriteUrl(url, this.context, this.meta, options);
 	}
 
-	/** what {@link rewriteEvaluated} has rewritten, by all it depends on */
-	private evaluated = new _Map<string, string>();
-	private evaluatedSize = 0;
-
-	/**
-	 * The rewrite of a string this realm is about to evaluate itself: `eval`,
-	 * `Function`, a timer's string. Pages evaluate the same few over and over.
-	 *
-	 * Only for those. A rewritten script carries the ID it registers its realm
-	 * under, so one that may run in another realm - a script element's text,
-	 * an event handler attribute - needs a rewrite of its own.
-	 */
-	rewriteEvaluated(js: string, source: string): string {
-		const { meta } = this;
-		const key =
-			source +
-			"\0" +
-			meta.base.href +
-			"\0" +
-			(meta.initiatorOrigin ?? meta.origin.origin) +
-			"\0" +
-			js;
-		let rewritten = this.evaluated.get(key);
-		if (rewritten === undefined) {
-			rewritten = rewriteJs(
-				js,
-				source,
-				this.context,
-				meta,
-				false,
-				this
-			) as string;
-			const size = key.length + rewritten.length;
-			// a failed rewrite can come back as the source itself, and may not
-			// fail the next time
-			if (rewritten !== js && size <= EVALUATED_ENTRY_MAX) {
-				if (this.evaluatedSize + size > EVALUATED_TOTAL_MAX) {
-					this.evaluated.clear();
-					this.evaluatedSize = 0;
-				}
-				this.evaluatedSize += size;
-				this.evaluated.set(key, rewritten);
-			}
-		}
-
-		return rewritten;
-	}
-
-	/** recent {@link unrewriteUrl} answers: a pure function of the URL */
-	private unrewritten = new _Map<string, string>();
-
 	unrewriteUrl(url: string | URL): string {
-		url = String(url);
-		// not worth holding on to: a data URL can be megabytes
-		if (url.length > UNREWRITTEN_URL_MAX)
-			return unrewriteUrl(url, this.context);
-		let site = this.unrewritten.get(url);
-		if (site === undefined) {
-			site = unrewriteUrl(url, this.context);
-			if (this.unrewritten.size >= 256) this.unrewritten.clear();
-			this.unrewritten.set(url, site);
-		}
-
-		return site;
+		return unrewriteUrl(url, this.context);
 	}
 
 	/**
@@ -2231,7 +2042,7 @@ return { apply, construct };
 		relevantObject: any,
 		callback: () => Promise<T>
 	): Promise<T> {
-		const RelevantPromise = this.relevantClient(relevantObject).natives(
+		const RelevantPromise = this.relevantClient(relevantObject).nativeStore.get(
 			"window"
 		)!.Promise.value as PromiseConstructor;
 

@@ -24,7 +24,7 @@
 
 import { ScramjetClient } from "@client/index";
 import { Arguments, Returns, Type, idlUSVString } from "@client/webidl";
-import { frozenBaseUrl } from "@rewriters/url";
+import { frozenBaseUrl, unrewriteUrl } from "@rewriters/url";
 import { XLINK_NAMESPACE } from "@client/attributes";
 import { nodeClient, trustedString } from "@client/trustedtypes";
 import {
@@ -47,7 +47,7 @@ export default function (client: ScramjetClient, self: Self) {
 	 */
 	const siteUrl = (url: string): string =>
 		String_startsWith(url, client.context.prefix.href)
-			? client.unrewriteUrl(url)
+			? unrewriteUrl(url, client.context)
 			: url;
 
 	/**
@@ -142,7 +142,7 @@ export default function (client: ScramjetClient, self: Self) {
 			String_startsWith(native, client.context.prefix.href) &&
 			native === new client.native.Document(owner).URL
 		) {
-			const site = client.unrewriteUrl(native);
+			const site = unrewriteUrl(native, client.context);
 			if (isAbsolute(site)) return site;
 		}
 
@@ -1110,6 +1110,22 @@ export default function (client: ScramjetClient, self: Self) {
 
 			set(this, "target", value);
 		}
+		// ping is a list of URLs the rewriter proxies, so the IDL getter has
+		// to answer from the mirror like getAttribute does
+		@Type("DOMString")
+		get ping(): string {
+			void super.rel;
+
+			return reflect(this, "ping");
+		}
+
+		@Type("DOMString")
+		set ping(value: string) {
+			void super.rel;
+
+			set(this, "ping", value);
+		}
+
 
 		@Type("USVString")
 		get origin(): string {
@@ -1279,6 +1295,22 @@ export default function (client: ScramjetClient, self: Self) {
 
 			set(this, "target", value);
 		}
+		// ping is a list of URLs the rewriter proxies, so the IDL getter has
+		// to answer from the mirror like getAttribute does
+		@Type("DOMString")
+		get ping(): string {
+			void super.rel;
+
+			return reflect(this, "ping");
+		}
+
+		@Type("DOMString")
+		set ping(value: string) {
+			void super.rel;
+
+			set(this, "ping", value);
+		}
+
 
 		@Type("USVString")
 		get origin(): string {

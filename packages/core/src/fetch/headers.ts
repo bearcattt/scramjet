@@ -402,6 +402,10 @@ export function rewriteRequestHeaders(
 		sameSiteContext
 	);
 
+	// the browser's Cookie header was addressed to the proxy origin, not the
+	// target; drop it even when the jar has nothing, or the proxy app's own
+	// session leaks to every site on first contact
+	headers.delete("Cookie");
 	if (cookies.length) {
 		headers.set("Cookie", cookies);
 	}

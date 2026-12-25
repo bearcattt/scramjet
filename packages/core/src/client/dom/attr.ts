@@ -96,6 +96,25 @@ export default function (client: ScramjetClient, _self: Self) {
 		return index < nodes.length ? nodes[index] : null;
 	};
 
+	// One function for every map, as the native has one: `m[Symbol.iterator]`
+	// reads the same function every time, on every NamedNodeMap. A fresh
+	// generator per read would break that identity, and a `values` member
+	// would exist where the native has none.
+	const iterator = function* (this: NamedNodeMap) {
+		const owner = ownerOf(brand(this));
+		if (!owner) {
+			// indexed through the native, not by running the native
+			// iterator: `for...of` over it reads `next` and
+			// @@iterator off prototypes the page can replace.
+			// `length` is read every step, as the live iterator does
+			const native = new client.native.NamedNodeMap(real(this));
+			for (let i = 0; i < native.length; i++) yield native.item(i)!;
+			return;
+		}
+		const nodes = attrs.nodes(owner);
+		for (const node of drain(nodes)) yield node;
+	};
+
 	/**
 	 * The wrapper the page is handed for `element.attributes`.
 	 *
@@ -124,21 +143,8 @@ export default function (client: ScramjetClient, _self: Self) {
 			// native accessor called with a proxy as its receiver fails its own
 			// brand check. `length` is an accessor
 			get(target, prop) {
-				if (prop === Symbol_iterator || prop === "values") {
-					return function* (this: NamedNodeMap) {
-						const owner = ownerOf(brand(this));
-						if (!owner) {
-							// indexed through the native, not by running the native
-							// iterator: `for...of` over it reads `next` and
-							// @@iterator off prototypes the page can replace.
-							// `length` is read every step, as the live iterator does
-							const native = new client.native.NamedNodeMap(real(this));
-							for (let i = 0; i < native.length; i++) yield native.item(i)!;
-							return;
-						}
-						const nodes = attrs.nodes(owner);
-						for (const node of drain(nodes)) yield node;
-					};
+				if (prop === Symbol_iterator) {
+					return iterator;
 				}
 
 				const index = indexOf(prop);

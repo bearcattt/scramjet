@@ -19,8 +19,7 @@ export default definePackage(import.meta.dirname, {
 	tasks: {
 		test: {
 			desc: "run the runway browser test suite (--headed, --coverage, rest forwarded)",
-			// utils for the harness's `/?cache`
-			deps: ["core:build", "controller:build", "utils:build"],
+			deps: ["core:build", "controller:build"],
 			persistent: true,
 			run: (ctx) => {
 				const { env, args } = runwayArgs(ctx);

@@ -4,11 +4,7 @@ import {
 	Error,
 	TextDecoder_decode,
 	Reflect_apply,
-	Array_isArray,
-	Array_push,
-	_Uint8Array,
 } from "@/shared/snapshot";
-import { nullArray } from "@/shared/htmlparser/safe";
 import { base64ToBytes } from "@/shared/util";
 import { ProxyCtx, ScramjetClient } from "@client/index";
 
@@ -31,11 +27,7 @@ type Rewrite = {
 	  }
 );
 
-/**
- * By scramtag: a script's rewrites, or its map as it arrived until something
- * needs them - most scripts never have a function stringified.
- */
-export type SourceMaps = Record<string, Rewrite[] | string | Uint8Array>;
+export type SourceMaps = Record<string, Rewrite[]>;
 
 function getEnd(rewrite: Rewrite): number {
 	if (rewrite.type === RewriteType.Insert) {
@@ -51,15 +43,6 @@ export function registerRewrites(
 	buf: string | Uint8Array,
 	tag: string
 ) {
-	// a buffer is decoded now, before the code it maps has run: the page can
-	// have held on to it on the way here (the rewriter's output object is an
-	// ordinary one) and changed it since. A base64 string, which is what
-	// most scripts carry, can't be, so it waits until it is needed
-	client.box.sourcemaps[tag] =
-		typeof buf === "string" ? buf : decodeRewrites(buf);
-}
-
-function decodeRewrites(buf: string | Uint8Array): Rewrite[] {
 	// a script rewritten in the service worker carries its map inline as base64,
 	// because it can only reach us as source text. one rewritten in this realm
 	// hands the buffer over directly
@@ -73,10 +56,7 @@ function decodeRewrites(buf: string | Uint8Array): Rewrite[] {
 			(sourcemap[at + 3] << 24)) >>>
 		0;
 
-	// decoded on first use, which is after the page has run: so into an array
-	// with no prototype, through the snapshot's push, and never through a
-	// typed array method the page can replace
-	const rewrites = nullArray<Rewrite>() as Rewrite[];
+	const rewrites: Rewrite[] = [];
 
 	const rewritelen = u32(0);
 	let cursor = 4;
@@ -90,27 +70,23 @@ function decodeRewrites(buf: string | Uint8Array): Rewrite[] {
 		cursor += 1;
 
 		if (type == RewriteType.Insert) {
-			Array_push(rewrites, { type, start, size });
+			rewrites.push({ type, start, size });
 		} else if (type == RewriteType.Replace) {
 			const end = start + size;
 
 			const oldLen = u32(cursor);
 			cursor += 4;
 
-			// clamped to the buffer, as `subarray` was: past its end an index
-			// reads undefined
-			let have = 0;
-			while (have < oldLen && sourcemap[cursor + have] !== undefined) have++;
-			const bytes = new _Uint8Array(have);
-			for (let b = 0; b < have; b++) bytes[b] = sourcemap[cursor + b];
-			const oldStr = TextDecoder_decode(bytes);
+			const oldStr = TextDecoder_decode(
+				sourcemap.subarray(cursor, cursor + oldLen)
+			);
 
-			Array_push(rewrites, { type, start, end, str: oldStr });
+			rewrites.push({ type, start, end, str: oldStr });
 			cursor += oldLen;
 		}
 	}
 
-	return rewrites;
+	client.box.sourcemaps[tag] = rewrites;
 }
 
 const SCRAMTAG = "/*scramtag ";
@@ -160,11 +136,7 @@ function doUnrewrite(
 
 	const fnStart = tagStart - tagOffset;
 	const fnEnd = fnStart + stringified.length;
-	const stored = client.box.sourcemaps[tag];
-	let rewrites: Rewrite[] | undefined;
-	if (Array_isArray(stored)) rewrites = stored;
-	else if (stored !== undefined)
-		rewrites = client.box.sourcemaps[tag] = decodeRewrites(stored);
+	const rewrites = client.box.sourcemaps[tag];
 
 	if (!rewrites) {
 		dbg.warn("failed to get rewrites for tag", tag);

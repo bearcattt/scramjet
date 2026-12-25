@@ -29,7 +29,7 @@ export function setupAlwaysLastBubble(
 		type: string;
 	};
 	let currentlyExecutingDesc: EvtDesc | null = null;
-	const eventListeners: Map<EventTarget, EvtDesc[]> = new Map();
+	const eventListeners: WeakMap<EventTarget, EvtDesc[]> = new WeakMap();
 
 	// per event, not per listener: state left on a listener outlives the event
 	// that set it and fires on the next one through the same element

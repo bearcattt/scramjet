@@ -1,4 +1,4 @@
-import { fragmentNeedsRewrite, rewriteHtml } from "@rewriters/html";
+import { rewriteHtml } from "@rewriters/html";
 import { ScramjetClient } from "@client/index";
 import { ForeignContext } from "@/shared/rewriters/html";
 import {
@@ -254,44 +254,22 @@ export default function (client: ScramjetClient, _self: Self) {
 	 * Text the native counts the rewritten code, which is longer than what the
 	 * page wrote - `selectNodeContents` on one would put the end past the end.
 	 */
-	const pageOffset = (container: Node | null, offset: number): number => {
-		if (!container || !isText(container) || !isRawText(parentOf(container))) {
-			return offset;
-		}
+	const pageOffset = (container: Node, offset: number): number => {
+		if (!isText(container) || !isRawText(parentOf(container))) return offset;
 		const length = text.data(container as CharacterData).length;
 
 		return offset > length ? length : offset;
 	};
 
-	/**
-	 * A range's start or end container, or null for a range that has none.
-	 *
-	 * Not `super.startContainer`: the offsets are declared on AbstractRange,
-	 * but the containers need not be - Chromium declares them on NodeRange,
-	 * between AbstractRange and Range/StaticRange, and an OpaqueRange has
-	 * none. Range's native table holds them wherever they are declared, and
-	 * its getter's brand check rejects only a range without containers, which
-	 * has no Text to adjust for.
-	 */
-	const containerOf = (range: AbstractRange, end: boolean): Node | null => {
-		try {
-			const nRange = new client.native.Range(range);
-
-			return end ? nRange.endContainer : nRange.startContainer;
-		} catch {
-			return null;
-		}
-	};
-
 	client.Intercept(class extends AbstractRange {
 		@Type("unsigned long")
 		get startOffset(): number {
-			return pageOffset(containerOf(this, false), super.startOffset);
+			return pageOffset(super.startContainer, super.startOffset);
 		}
 
 		@Type("unsigned long")
 		get endOffset(): number {
-			return pageOffset(containerOf(this, true), super.endOffset);
+			return pageOffset(super.endContainer, super.endOffset);
 		}
 	});
 
@@ -402,8 +380,6 @@ export default function (client: ScramjetClient, _self: Self) {
 		@Arguments("(TrustedHTML or DOMString)")
 		createContextualFragment(string: string | TrustedHTML): DocumentFragment {
 			const html = String(string);
-			if (!fragmentNeedsRewrite(html, client.context))
-				return super.createContextualFragment(html);
 			const rewritten = rewriteHtml(html, client.context, client.meta, {
 				loadScripts: false,
 				inline: true,

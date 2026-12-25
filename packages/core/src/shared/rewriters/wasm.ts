@@ -19,18 +19,13 @@ export function setWasm(u8: Uint8Array | ArrayBuffer) {
 	wasm_u8 = ArrayBuffer_isView(u8) ? u8 : new _Uint8Array(u8);
 }
 
-/** the rewriter's own bytes, once it has been handed them */
-export function rewriterWasm(): Uint8Array | undefined {
-	return wasm_u8;
-}
-
 const MAGIC = "\0asm".split("").map((x) => x.charCodeAt(0));
 
-let initialized = false;
+let wasmInitialized = false;
+
 function initWasm() {
-	// the module has to be built before initSync can say it was already set
-	// up, so it is only built once
-	if (initialized) return;
+	if (wasmInitialized) return;
+
 	if (!wasm_u8)
 		throw new Error("rewriter wasm not found (was setWasm called?)");
 
@@ -43,14 +38,14 @@ function initWasm() {
 	initSync({
 		module: new WebAssembly_Module(wasm_u8 as unknown as BufferSource),
 	});
-	initialized = true;
+	wasmInitialized = true;
 }
 
 type RewriterBox = { rewriter: Rewriter; inUse: boolean };
 const rewriters: RewriterBox[] = [];
 export function getRewriter(
 	context: ScramjetContext,
-	meta: URLMeta
+	_meta: URLMeta
 ): [Rewriter, () => void] {
 	initWasm();
 

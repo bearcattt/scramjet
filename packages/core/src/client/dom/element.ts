@@ -154,6 +154,16 @@ export default function (client: ScramjetClient, _self: Self) {
 			if (isInternalAttribute(qualifiedName)) {
 				void super.hasAttributes();
 
+				// a write we swallow still owes the page the native's
+				// validation: an invalid name, or a prefix with no
+				// namespace, must throw the error the native would raise
+				if (
+					!isValidAttributeLocalName(qualifiedName) ||
+					(namespace === null && qualifiedName.includes(":"))
+				) {
+					super.setAttributeNS(namespace, qualifiedName, text);
+				}
+
 				return;
 			}
 			const rewrite = attrs.rewriterNS(this, namespace, qualifiedName);

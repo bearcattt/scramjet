@@ -158,7 +158,7 @@ function rewriteSpecifierMap(
 				? rewriteModuleURL(key, form, context, meta)
 				: key;
 		out[rewrittenKey] =
-			typeof address === "string"
+			typeof address === "string" && urlLike(address, meta.base) !== null
 				? rewriteModuleURL(address, form, context, meta)
 				: address;
 	}

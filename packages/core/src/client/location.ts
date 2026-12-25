@@ -1,12 +1,14 @@
 import { ScramjetClient } from "@client/index";
 import { Tap } from "@/Tap";
 import { iswindow } from "@client/entry";
+import { idlUSVString } from "@client/webidl";
 import {
 	Reflect_apply,
 	Object_setPrototypeOf,
 	_URL,
 	Object_defineProperty,
 	Object_getOwnPropertyDescriptor,
+	TypeError,
 	drain,
 } from "@/shared/snapshot";
 
@@ -15,7 +17,13 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	// location cannot be Proxy()d
 	const fakeLocation: any = {};
 	Object_setPrototypeOf(fakeLocation, Location.prototype);
-	fakeLocation.constructor = Location;
+	// like the native, no own enumerable properties at all
+	Object_defineProperty(fakeLocation, "constructor", {
+		value: Location,
+		writable: true,
+		enumerable: false,
+		configurable: true,
+	});
 
 	// for some reason it's on the object for Location and on the prototype for WorkerLocation??
 	const descriptorSource = iswindow ? self.location : Location.prototype;
@@ -50,7 +58,7 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 				apply(target, that, args) {
 					if (prop === "href") {
 						// special case
-						client.url = args[0];
+						client.url = idlUSVString(args[0]);
 
 						return;
 					}
@@ -59,16 +67,22 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 						// (see `rewriteUrl`), so the native setter's own steps are
 						// the right ones - including doing nothing at all when the
 						// fragment is unchanged
+						const before = client.url.href;
 						self.location.hash = args[0];
-						Tap.dispatch(
-							client.hooks.lifecycle.navigate,
-							{
-								type: "hashchange",
-							},
-							{
-								url: client.url.href,
-							}
-						);
+						// the spec's setter returns early when the fragment did
+						// not change; dispatching anyway would report a
+						// navigation that never happened
+						if (client.url.href !== before) {
+							Tap.dispatch(
+								client.hooks.lifecycle.navigate,
+								{
+									type: "hashchange",
+								},
+								{
+									url: client.url.href,
+								}
+							);
+						}
 
 						return;
 					}
@@ -82,22 +96,40 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	}
 
 	// functions
-	fakeLocation.toString = new Proxy(self.location.toString, {
-		apply() {
-			return client.url.href;
-		},
+	Object_defineProperty(fakeLocation, "toString", {
+		value: new Proxy(self.location.toString, {
+			apply() {
+				return client.url.href;
+			},
+		}),
+		writable: true,
+		enumerable: false,
+		configurable: true,
 	});
 
-	if (self.location.valueOf)
-		fakeLocation.valueOf = new Proxy(self.location.valueOf, {
-			apply() {
-				return fakeLocation;
-			},
+	if (self.location.valueOf) {
+		Object_defineProperty(fakeLocation, "valueOf", {
+			value: new Proxy(self.location.valueOf, {
+				apply() {
+					return fakeLocation;
+				},
+			}),
+			writable: true,
+			enumerable: false,
+			configurable: true,
 		});
+	}
 	if (self.location.assign)
 		fakeLocation.assign = new Proxy(self.location.assign, {
 			apply(target, that, args) {
-				args[0] = client.rewriteUrl(args[0], { navigateType: "location" });
+				if (args.length === 0) {
+					throw new TypeError(
+						"Failed to execute 'assign' on 'Location': 1 argument required, but only 0 present."
+					);
+				}
+				args[0] = client.rewriteUrl(idlUSVString(args[0]), {
+					navigateType: "location",
+				});
 				Reflect_apply(target, self.location, args);
 				Tap.dispatch(
 					client.hooks.lifecycle.navigate,
@@ -119,7 +151,14 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	if (self.location.replace)
 		fakeLocation.replace = new Proxy(self.location.replace, {
 			apply(target, that, args) {
-				args[0] = client.rewriteUrl(args[0], { navigateType: "location" });
+				if (args.length === 0) {
+					throw new TypeError(
+						"Failed to execute 'replace' on 'Location': 1 argument required, but only 0 present."
+					);
+				}
+				args[0] = client.rewriteUrl(idlUSVString(args[0]), {
+					navigateType: "location",
+				});
 				Reflect_apply(target, self.location, args);
 
 				Tap.dispatch(

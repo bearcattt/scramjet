@@ -1,6 +1,5 @@
 import {
 	css,
-	type Delegate,
 	type Component,
 	createState,
 } from "dreamland/core";
@@ -21,14 +20,14 @@ export const browserState = createState({
 
 export const Omnibox: Component = function (cx) {
 	const navigate = () => {
-		let url: string;
-		try {
-			url = normalizeHomeUrl(browserState.url);
-		} catch (e) {
-			console.error("navigate failed:", e);
-			return;
-		}
-		browserState.url = url;
+	  let url: string;
+    try {
+        url = normalizeHomeUrl(browserState.url);
+    } catch (e) {
+        console.error("navigate failed:", e);
+        return;
+    }
+    browserState.url = url;
 		demoSettingsStore.homeUrl = browserState.url;
 		browserState.frame?.go(browserState.url);
 	};
@@ -69,6 +68,9 @@ export const Omnibox: Component = function (cx) {
 					class="url-input"
 					type="text"
 					value={use(browserState.url)}
+					on:input={(e: InputEvent) => {
+						browserState.url = (e.target as HTMLInputElement).value;
+					}}
 					spellcheck="false"
 					placeholder="Enter URL or search..."
 				/>
@@ -184,12 +186,21 @@ const BrowserView: Component<
 				timeStyle: "short",
 			})
 		);
-		this.frameel.src = `data:text/html;base64,${btoa(realHomepage)}`;
+		// `btoa` is latin1-only and throws on anything above U+00FF, which the
+		// substituted date strings can contain; encode to UTF-8 first
+		const bytes = new TextEncoder().encode(realHomepage);
+		let binary = "";
+		for (let i = 0; i < bytes.length; i += 0x8000) {
+			binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+		}
+		this.frameel.src = `data:text/html;base64,${btoa(binary)}`;
 
 		let goto = new URL(location.href).searchParams.get("goto");
 		if (goto) {
 			browserState.frame?.go(goto);
-			history.replaceState(null, "", location.href.split("?")[0]);
+			const here = new URL(location.href);
+			here.searchParams.delete("goto");
+			history.replaceState(null, "", here.toString());
 		}
 	};
 

@@ -15,6 +15,7 @@ import {
 	Array_isArray,
 	Object_assign,
 	Object_create,
+	Object_defineProperty,
 	Reflect_apply,
 	Reflect_get,
 	String_startsWith,
@@ -582,5 +583,13 @@ export default function (client: ScramjetClient, self: Self) {
 			});
 		}
 	});
-	self.Headers.prototype[self.Symbol.iterator] = self.Headers.prototype.entries;
+	// WebIDL's iterable declaration defines @@iterator with the method
+	// attributes; a plain assignment would make it enumerable when it is not
+	// already an own property
+	Object_defineProperty(self.Headers.prototype, self.Symbol.iterator, {
+		value: self.Headers.prototype.entries,
+		writable: true,
+		enumerable: false,
+		configurable: true,
+	});
 }

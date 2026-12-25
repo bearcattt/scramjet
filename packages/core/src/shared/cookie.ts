@@ -1,13 +1,40 @@
 // thnank you node unblocker guy
 import {
+	Array_sort,
 	JSON_parse,
 	JSON_stringify,
 	Number_isFinite,
 	Object_keys,
+	String,
+	String_charCodeAt,
+	String_endsWith,
+	String_slice,
+	String_startsWith,
+	String_toLowerCase,
 	_Date,
 	_Map,
 } from "@/shared/snapshot";
-import parse from "./set-cookie-parser";
+import parse, { splitCookiesString } from "./set-cookie-parser";
+
+/** RFC 6265 5.1.3 domain-match: equal, or a dot-bounded suffix. */
+function domainMatches(host: string, domain: string): boolean {
+	if (host === domain) return true;
+	return host.length > domain.length && String_endsWith(host, "." + domain);
+}
+
+/**
+ * IPv4 dotted-quad or bracketed IPv6, as `URL.hostname` gives them. An IP host
+ * only ever matches a Domain attribute exactly.
+ */
+function isIpAddress(host: string): boolean {
+	if (String_startsWith(host, "[")) return true;
+	if (!host) return false;
+	for (let i = 0; i < host.length; i++) {
+		const c = String_charCodeAt(host, i);
+		if (c !== 0x2e && (c < 0x30 || c > 0x39)) return false;
+	}
+	return true;
+}
 
 export type Cookie = {
 	name: string;
@@ -21,6 +48,8 @@ export type Cookie = {
 	httpOnly?: boolean;
 	sameSite?: string; // "strict"|"lax"|"none" or titlecase variants from parsers
 	partitioned?: boolean;
+	/** When the cookie was first stored, for RFC 6265 5.4 ordering. */
+	creation?: number;
 };
 
 export class CookieJar {
@@ -69,52 +98,91 @@ export class CookieJar {
 	}
 
 	setCookies(cookieString: string, url: URL) {
-		const parsedCookies = parse(cookieString);
+		// one header can carry several cookies (some servers combine them);
+		// the splitter keeps the commas inside an Expires date together
+		const headerStrings = splitCookiesString(cookieString);
 
-		for (const parsedCookie of parsedCookies) {
-			const lowerName = parsedCookie.name.toLowerCase();
+		for (let headerIndex = 0; headerIndex < headerStrings.length; headerIndex++) {
+			const parsedCookies = parse(headerStrings[headerIndex]);
 
-			if (lowerName.startsWith("__secure-")) {
-				if (!parsedCookie.secure) continue;
-			} else if (lowerName.startsWith("__host-")) {
-				if (!parsedCookie.secure) continue;
-				if (parsedCookie.domain) continue;
-				if (parsedCookie.path !== "/") continue;
-			}
+			for (const parsedCookie of parsedCookies) {
+				const lowerName = String_toLowerCase(parsedCookie.name);
 
-			const hostOnly = !parsedCookie.domain;
-			const expiresTime = parsedCookie.expires?.getTime();
-			const expires = Number_isFinite(expiresTime) ? expiresTime : undefined;
-			const cookie: Cookie = {
-				...parsedCookie,
-				hostOnly,
-				expires,
-			};
-
-			if (!cookie.domain) cookie.domain = url.hostname;
-			if (!cookie.domain.startsWith(".")) cookie.domain = "." + cookie.domain;
-			if (!cookie.path || !cookie.path.startsWith("/")) {
-				cookie.path = this.defaultPath(url);
-			}
-			if (!cookie.sameSite) cookie.sameSite = "lax";
-
-			const id = `${cookie.domain}@${cookie.path}@${cookie.name}`;
-
-			if (typeof cookie.maxAge === "number") {
-				if (!Number_isFinite(cookie.maxAge)) {
-					delete cookie.maxAge;
-				} else if (cookie.maxAge <= 0) {
-					this.removeById(id);
-					continue;
-				} else {
-					cookie.expires = _Date.now() + cookie.maxAge * 1000;
+				if (String_startsWith(lowerName, "__secure-")) {
+					if (!parsedCookie.secure) continue;
+				} else if (String_startsWith(lowerName, "__host-")) {
+					if (!parsedCookie.secure) continue;
+					if (parsedCookie.domain) continue;
+					if (parsedCookie.path !== "/") continue;
 				}
-			}
 
-			const prev = this.cookies[id];
-			if (prev) this.unindexCookie(prev);
-			this.cookies[id] = cookie;
-			this.indexCookie(cookie);
+				// RFC 6265 5.3: a Domain attribute is normalized (leading dot
+				// ignored, case-insensitive) and has to domain-match the
+				// request host, or the cookie is ignored entirely. Without
+				// this, any site could plant cookies for any other site.
+				if (parsedCookie.domain !== undefined) {
+					let domain = String_toLowerCase(String(parsedCookie.domain));
+					if (String_startsWith(domain, ".")) {
+						domain = String_slice(domain, 1);
+					}
+					// a trailing dot, an empty domain, or one that does not
+					// match the host
+					if (
+						!domain ||
+						String_endsWith(domain, ".") ||
+						!domainMatches(url.hostname, domain)
+					) {
+						continue;
+					}
+					// an IP host is never a suffix-match: 0.0.1 must not match
+					// 127.0.0.1
+					if (
+						isIpAddress(url.hostname) &&
+						domain !== String_toLowerCase(url.hostname)
+					) {
+						continue;
+					}
+					parsedCookie.domain = domain;
+				}
+
+				const hostOnly = !parsedCookie.domain;
+				const expiresTime = parsedCookie.expires?.getTime();
+				const expires = Number_isFinite(expiresTime) ? expiresTime : undefined;
+				const cookie: Cookie = {
+					...parsedCookie,
+					hostOnly,
+					expires,
+				};
+
+				if (!cookie.domain) cookie.domain = url.hostname;
+				if (!String_startsWith(cookie.domain, ".")) {
+					cookie.domain = "." + cookie.domain;
+				}
+				if (!cookie.path || !String_startsWith(cookie.path, "/")) {
+					cookie.path = this.defaultPath(url);
+				}
+				if (!cookie.sameSite) cookie.sameSite = "lax";
+
+				const id = `${cookie.domain}@${cookie.path}@${cookie.name}`;
+
+				if (typeof cookie.maxAge === "number") {
+					if (!Number_isFinite(cookie.maxAge)) {
+						delete cookie.maxAge;
+					} else if (cookie.maxAge <= 0) {
+						this.removeById(id);
+						continue;
+					} else {
+						cookie.expires = _Date.now() + cookie.maxAge * 1000;
+					}
+				}
+
+				const prev = this.cookies[id];
+				if (prev) this.unindexCookie(prev);
+				// RFC 6265 5.3 step 11.3: an updated cookie keeps its creation time
+				cookie.creation = prev?.creation ?? _Date.now();
+				this.cookies[id] = cookie;
+				this.indexCookie(cookie);
+			}
 		}
 	}
 
@@ -171,6 +239,16 @@ export class CookieJar {
 			key = dot === -1 ? undefined : key.slice(dot + 1);
 		}
 
+		// RFC 6265 5.4: longer paths first, then the earlier creation time,
+		// so a server that reads the first same-named cookie sees what
+		// Chrome would give it
+		Array_sort(validCookies, (a, b) => {
+			const aLength = a.path!.length;
+			const bLength = b.path!.length;
+			if (aLength !== bLength) return bLength - aLength;
+			return (a.creation ?? 0) - (b.creation ?? 0);
+		});
+
 		return validCookies;
 	}
 
@@ -198,6 +276,11 @@ export class CookieJar {
 		for (let i = 0; i < ids.length; i++) {
 			const id = ids[i];
 			const c = parsed[id];
+			// a persisted entry can be from an older format or edited by hand:
+			// skip what indexing could not represent instead of crashing
+			if (!c || typeof c.domain !== "string" || !c.domain) continue;
+			if (!String_startsWith(c.domain, ".")) c.domain = "." + c.domain;
+			if (!c.path) c.path = "/";
 			if (typeof c.expires === "string") {
 				const t = _Date.parse(c.expires as unknown as string);
 				c.expires = Number_isFinite(t) ? t : undefined;

@@ -126,13 +126,16 @@ export function parseDeclarativeRefresh(
 			(urlLabel[2] === "L" || urlLabel[2] === "l");
 
 		if (hasUrlLabel) {
+			// https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh
+			// advances past the label whether or not `=` follows, so
+			// `0; urlfoo` navigates to `foo`, not to `urlfoo`
 			let next = position + 3;
 			next = skipAsciiWhitespace(input, next);
 			if (input.charCodeAt(next) === 0x3d) {
 				next += 1;
 				next = skipAsciiWhitespace(input, next);
-				urlPosition = next;
 			}
+			urlPosition = next;
 		}
 	}
 

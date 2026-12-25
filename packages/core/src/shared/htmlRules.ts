@@ -234,9 +234,10 @@ export const htmlRules: {
 				value,
 				context,
 				{
-					// for srcdoc origin is the origin of the page that the iframe is on. base and path get dropped
+					// for srcdoc origin is the origin of the page that the iframe is on;
+					// its base URL is the parent document's (path, query and <base>)
 					origin: new _URL(meta.origin.origin),
-					base: new _URL(meta.origin.origin),
+					base: meta.base,
 					topFrameName: meta.topFrameName,
 					parentFrameName: meta.parentFrameName,
 					initiatorOrigin: meta.initiatorOrigin,
@@ -287,6 +288,35 @@ export const htmlRules: {
 		},
 		href: svgUrlReferences,
 		"xlink:href": svgUrlReferences,
+	},
+	{
+		// `ping` is a space-separated list of URLs the browser POSTs to when
+		// the link is followed - each is a request of its own and has to go
+		// through the proxy too, or a click pings the real origin directly
+		fn: (value, context, meta) => {
+			let out = "";
+			let start = -1;
+			for (let i = 0; i <= value.length; i++) {
+				const c = i < value.length ? String_charCodeAt(value, i) : 0x20;
+				const isWhitespace =
+					c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d;
+				if (!isWhitespace) {
+					if (start === -1) start = i;
+					continue;
+				}
+				if (start === -1) continue;
+				if (out) out += " ";
+				out += rewriteUrl(
+					String_substring(value, start, i),
+					context,
+					meta
+				);
+				start = -1;
+			}
+
+			return out;
+		},
+		ping: ["a", "area"],
 	},
 	{
 		// https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh -

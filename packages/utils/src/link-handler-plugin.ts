@@ -21,7 +21,7 @@ export class LinkHandlerPlugin extends ManagedPlugin {
 	install(frame: Frame): void {
 		this.tap(
 			frame.hooks.init.post,
-			(_context) => {
+			(context) => {
 				const eventHandler = frame.plugins.find(
 					(p): p is EventHandlerPlugin => p.name === "event-handler"
 				)!;
@@ -47,27 +47,44 @@ export class LinkHandlerPlugin extends ManagedPlugin {
 					});
 				};
 
+				const attachTree = (added: Node) => {
+					const element = added as Element;
+					if (element.nodeType !== 1) return;
+					if (element.tagName === "A") {
+						attachAnchorListeners(element as HTMLAnchorElement);
+					}
+					const nested = element.querySelectorAll?.("a");
+					if (nested) {
+						nested.forEach((a: Element) =>
+							attachAnchorListeners(a as HTMLAnchorElement)
+						);
+					}
+				};
+
+				const attachAll = () => {
+					context.window.document
+						.querySelectorAll("a")
+						.forEach((a: Element) =>
+							attachAnchorListeners(a as HTMLAnchorElement)
+						);
+				};
+
 				const anchorObserver = new MutationObserver((mutations) => {
 					mutations.forEach((mutation) => {
 						// https://issues.chromium.org/issues/440360422
 						setTimeout(() => {
-							mutation.addedNodes.forEach((_node) => {
-								const node = _node as HTMLAnchorElement;
-								if ("tagName" in node && node.tagName == "A") {
-									attachAnchorListeners(node);
-								}
-							});
+							mutation.addedNodes.forEach(attachTree);
 						}, 2000);
 					});
 				});
-				anchorObserver.observe(window.document, {
+				// the frame's document, not the controller page's
+				anchorObserver.observe(context.window.document, {
 					childList: true,
 					subtree: true,
 				});
 
-				window.addEventListener("load", () => {
-					window.document.querySelectorAll("*").forEach((e) => e);
-				});
+				context.window.addEventListener("load", attachAll);
+				attachAll();
 			},
 			{ after: ["event-handler"] }
 		);

@@ -2,8 +2,6 @@ import { IncrementalHtmlRewriter } from "@/shared";
 import { ScramjetClient } from "./client";
 import { SourceMaps } from "./shared/sourcemaps";
 import { ScriptRealm } from "./shared/incumbency";
-import type { CallSite } from "@/shared/incumbency";
-import type { NullArray } from "@/shared/htmlparser/safe";
 import {
 	Object_getOwnPropertyNames,
 	Object_getOwnPropertyDescriptor,
@@ -77,22 +75,6 @@ export class SingletonBox {
 	attributeOwners: _WeakMap<NamedNodeMap, Element> = new _WeakMap();
 	/** The reverse of `attributeMaps`: the real map behind each wrapper. */
 	attributeMapTargets: _WeakMap<NamedNodeMap, NamedNodeMap> = new _WeakMap();
-
-	/**
-	 * The page's own `Attr` for a stripped attribute it inserted as a node.
-	 *
-	 * A rule that strips an attribute leaves only its mirror in the document,
-	 * so the node the page handed to `setAttributeNode` can never really be
-	 * attached - and the page expects `ownerElement` and `getAttributeNode` to
-	 * go on answering with it. It is recorded here instead, and every member
-	 * that would answer with the mirror's node answers with it. Keyed by
-	 * element, then by name; the reverse map is for `ownerElement`.
-	 *
-	 * Shared because the node and the element can be from different realms,
-	 * and either one's members can be the ones asked.
-	 */
-	attributeStandIns: _WeakMap<Element, _Map<string, Attr>> = new _WeakMap();
-	attributeStandInOwners: _WeakMap<Attr, Element> = new _WeakMap();
 
 	/**
 	 * Each element's [[CryptographicNonce]] - what the `nonce` IDL attribute
@@ -196,17 +178,7 @@ export class SingletonBox {
 	scriptrealms: Record<string, ScriptRealm> = {};
 
 	/** `pst` mode's index into {@link scriptrealms}: script source hash -> registration ID */
-	// prototype-less: a deferred hash is written after the page has run, and
-	// must not reach a setter it put on `Object.prototype`
-	scripthashes: Record<string, string> = Object_create(null);
-
-	/**
-	 * `pst` registrations not in {@link scripthashes} yet, by script name. A
-	 * script's hash is a digest of its whole source, so it is only taken when
-	 * a lookup meets a frame from a script of the same name.
-	 */
-	scriptpending: Record<string, NullArray<[CallSite, string]>> =
-		Object_create(null);
+	scripthashes: Record<string, string> = {};
 
 	/**
 	 * `stamp` and `lazystamp` mode's incumbent: the realm of the innermost

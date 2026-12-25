@@ -1,5 +1,7 @@
 import { css, type Component } from "dreamland/core";
-import { BareResponse } from "@mercuryworkshop/proxy-transports";
+import {
+  BareResponse,
+} from "@mercuryworkshop/proxy-transports";
 import {
 	Plugin,
 	rewriteUrl,
@@ -8,7 +10,7 @@ import {
 	type ScramjetFetchRequest,
 } from "@mercuryworkshop/scramjet";
 import type { Frame } from "@mercuryworkshop/scramjet-controller";
-import { cachePlugin, controller } from "..";
+import { controller } from "..";
 import Monaco from "../components/Monaco";
 
 const DEFAULT_ORIGIN = "https://fakeorigin.com";
@@ -418,7 +420,7 @@ const PlaygroundView: Component<
 		if (path.endsWith(".js") || path.endsWith(".mjs")) return "script";
 		if (path.endsWith(".css")) return "style";
 		if (path.endsWith(".html")) return "document";
-		return "empty";
+		return "";
 	};
 
 	const isScriptFile = (path: string) =>

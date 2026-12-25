@@ -581,7 +581,7 @@ export function makeWrap<T extends object>(source: T): Wrapped<T> {
 	 * builtin is non-writable and non-configurable, so a Proxy's `get` would
 	 * have to hand back the page's own.
 	 */
-	function wrapConstructor(ctor: Function) {
+	function wrapConstructor(ctor: (...args: any[]) => any) {
 		const construct = Reflect.construct;
 		const apply = Reflect.apply;
 		const wrapper = function (this: unknown, ...args: unknown[]) {

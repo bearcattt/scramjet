@@ -135,13 +135,6 @@ export interface Callbacks {
     ontextentity(codepoint: number, endIndex: number): void;
     isInForeignContext?(): boolean;
     isScriptingEnabled?(): boolean;
-    /**
-     * Scramjet: where an end tag's `>` is, since everything between its name
-     * and that is skipped without an event.
-     */
-    onclosetagend?(endIndex: number): void;
-    /** Scramjet: whether `<![CDATA[` opens a CDATA section here. */
-    isCdataAllowed?(): boolean;
 }
 
 /**
@@ -534,16 +527,7 @@ export default class Tokenizer {
             this.sequenceIndex = 0;
         }
 
-        /*
-         * Scramjet: fold ASCII upper case only. `c | 0x20` also turns 0x1C
-         * into `<` and 0x0F into `/`, which a document's whole text never
-         * reaches here (it is fast-forwarded to a real `<`), but the first
-         * character of a later chunk does.
-         */
-        if (
-            (c >= CharCodes.UpperA && c <= CharCodes.UpperZ ? c | 0x20 : c) ===
-            this.currentSequence[this.sequenceIndex]
-        ) {
+        if ((c | 0x20) === this.currentSequence[this.sequenceIndex]) {
             this.sequenceIndex += 1;
         } else if (this.sequenceIndex === 0) {
             if (
@@ -620,7 +604,6 @@ export default class Tokenizer {
             this.state = State.Text;
             if (!this.xmlMode) {
                 this.sectionStart = this.index + 1;
-                this.cbs.onclosetagend?.(this.index);
             }
         } else {
             this.state = this.isTagStartChar(c)
@@ -642,7 +625,6 @@ export default class Tokenizer {
         if (c === CharCodes.Gt || this.fastForwardTo(CharCodes.Gt)) {
             this.state = State.Text;
             this.sectionStart = this.index + 1;
-            if (!this.xmlMode) this.cbs.onclosetagend?.(this.index);
         }
     }
     private stateBeforeAttributeName(c: number): void {
@@ -679,11 +661,7 @@ export default class Tokenizer {
             this.state = State.Text;
             this.isSpecial = false; // Reset special state, in case of self-closing special tags
             this.currentSequence = Sequences.Empty;
-        } else if (!this.xmlMode || !isWhitespace(c)) {
-            /*
-             * Scramjet: in HTML anything but `>` after the slash, whitespace
-             * included, takes it back: `<x/ >` isn't self-closing.
-             */
+        } else if (!isWhitespace(c)) {
             this.state = State.BeforeAttributeName;
             this.stateBeforeAttributeName(c);
         }
@@ -768,16 +746,8 @@ export default class Tokenizer {
      */
     private stateBeforeDeclaration(c: number): void {
         if (c === CharCodes.OpeningSquareBracket) {
-            /*
-             * Scramjet: in HTML content `<![CDATA[` is a bogus comment, ended
-             * by the first `>`.
-             */
-            if (this.xmlMode || this.cbs.isCdataAllowed?.() !== false) {
-                this.state = State.CDATASequence;
-                this.sequenceIndex = 0;
-            } else {
-                this.state = State.InSpecialComment;
-            }
+            this.state = State.CDATASequence;
+            this.sequenceIndex = 0;
         } else if (this.xmlMode) {
             this.state =
                 c === CharCodes.Dash
@@ -838,8 +808,9 @@ export default class Tokenizer {
             // Remember that we just consumed `?`, so the next `>` closes the PI.
             this.sequenceIndex = 1;
         } else if (c === CharCodes.Gt && this.sequenceIndex === 1) {
-            // the end is exclusive: up to the `>`, so the closing `?` is kept
-            this.cbs.onprocessinginstruction(this.sectionStart, this.index);
+            // the end is exclusive: up to the `?`, which the parser prepends to
+            // the target and the serializer puts back before `>`
+            this.cbs.onprocessinginstruction(this.sectionStart, this.index - 1);
             this.sequenceIndex = 0;
             this.state = State.Text;
             this.sectionStart = this.index + 1;
@@ -1164,10 +1135,7 @@ export default class Tokenizer {
             case State.InAttributeValueSq:
             case State.InAttributeValueDq:
             case State.InAttributeValueNq:
-            case State.InClosingTagName:
-            case State.AfterClosingTagName:
-            case State.InSelfClosingTag:
-            case State.SpecialStartSequence: {
+            case State.InClosingTagName: {
                 /*
                  * If we are currently in an opening or closing tag, us not calling the
                  * respective callback signals that the tag should be ignored.

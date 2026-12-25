@@ -19,7 +19,6 @@ import {
 	RegExp_exec,
 	String,
 	String_charCodeAt,
-	String_fromCharCode,
 	String_codePointAt,
 	String_indexOf,
 	String_slice,
@@ -130,12 +129,10 @@ function getEscaper(
  * @param data String to escape.
  */
 export const escapeAttribute: (data: string) => string = getEscaper(
-	/["&<>\u00A0]/g,
+	/["&\u00A0]/g,
 	new SafeMap([
 		[34, "&quot;"],
 		[38, "&amp;"],
-		[60, "&lt;"],
-		[62, "&gt;"],
 		[160, "&nbsp;"],
 	])
 );
@@ -292,7 +289,7 @@ function formatAttributes(
 	attributes: { [name: string]: unknown },
 	xmlMode: XmlMode
 ) {
-	const encode = xmlMode === true ? encodeXML : escapeAttribute;
+	const encode = xmlMode ? encodeXML : escapeAttribute;
 
 	const keys = Object_keys(attributes);
 	let output = "";
@@ -381,6 +378,14 @@ function renderNode(node: AnyNode, xmlMode: XmlMode): string {
 			return render(node.children, xmlMode);
 		}
 		case ElementType.Directive: {
+			// A processing instruction's data begins with `?` and, because the
+			// tokenizer ends the slice before the closing `?`, does not include
+			// it: `?xml version="1.0"`. In XML mode it is a PI and needs its
+			// terminator back, or the document no longer parses.
+			if (xmlMode === true && String_startsWith(node.data, "?")) {
+				return `<${node.data}?>`;
+			}
+
 			return `<${node.data}>`;
 		}
 		case ElementType.Comment: {
@@ -411,62 +416,38 @@ const foreignModeIntegrationPoints = new SafeSet([
 ]);
 
 const foreignElements = new SafeSet(["svg", "math"]);
-const svgIntegrationPoints = new SafeSet(["foreignObject", "desc", "title"]);
-const mathIntegrationPoints = new SafeSet(["mi", "mo", "mn", "ms", "mtext"]);
 
 /**
- * `<name attrs>` alone, as the HTML serializer would write it: for a start tag
- * spliced back into markup the browser parses itself, which fixes up foreign
- * names and implies the rest.
+ * Whether `element` sits in foreign (SVG/MathML) content, for the XML
+ * serializer: Chrome self-closes empty foreign elements but writes both tags
+ * for HTML-namespace ones that are not void, so XHTML stays parseable as HTML.
+ * Namespaces are not kept in this DOM, so this walks the ancestors by name.
  */
-export function renderStartTag(element: Element, selfClosing = false) {
-	const attribs = formatAttributes(element.attribs, false);
-	return `<${element.name}${attribs ? " " + attribs : ""}${selfClosing ? "/>" : ">"}`;
-}
-
-/**
- * Whether the children of an element are parsed as HTML though it is in SVG
- * or MathML. With the namespace the parser gave it, only in its own
- * namespace, and `annotation-xml` by its encoding; without, by name.
- */
-function isIntegrationPoint(element: Element): boolean {
-	const ns = element.namespace;
-	if (ns === undefined) return foreignModeIntegrationPoints.has(element.name);
-	if (ns === "svg") return svgIntegrationPoints.has(element.name);
-	if (ns !== "math") return false;
-	if (mathIntegrationPoints.has(element.name)) return true;
-	if (element.name !== "annotation-xml") return false;
-	const encoding = element.attribs.encoding;
-	if (encoding === undefined) return false;
-	let lower = "";
-	for (let i = 0; i < encoding.length; i++) {
-		const c = String_charCodeAt(encoding, i);
-		lower += String_fromCharCode(c >= 0x41 && c <= 0x5a ? c + 0x20 : c);
+function inForeignContent(element: Element): boolean {
+	let parent = element.parent as Element | null;
+	while (parent) {
+		if (foreignModeIntegrationPoints.has(parent.name)) return false;
+		if (foreignElements.has(parent.name)) return true;
+		parent = parent.parent as Element | null;
 	}
-	return lower === "text/html" || lower === "application/xhtml+xml";
+
+	return false;
 }
 
 function renderTag(element: Element, xmlMode: XmlMode) {
 	// Handle SVG / MathML in HTML
 	if (xmlMode === "foreign") {
-		if (element.namespace === "html") {
-			// one that left foreign content
+		/* Fix up mixed-case element names */
+		element.name = elementNames.get(element.name) ?? element.name;
+		/* Exit foreign mode at integration points */
+		if (
+			element.parent &&
+			foreignModeIntegrationPoints.has((element.parent as Element).name)
+		) {
 			xmlMode = false;
-		} else {
-			/* Fix up mixed-case element names */
-			element.name = elementNames.get(element.name) ?? element.name;
-			/* Exit foreign mode at integration points */
-			if (element.parent && isIntegrationPoint(element.parent as Element)) {
-				xmlMode = false;
-			}
 		}
 	}
-	if (
-		!xmlMode &&
-		(element.namespace !== undefined
-			? element.namespace !== "html"
-			: foreignElements.has(element.name))
-	) {
+	if (!xmlMode && foreignElements.has(element.name)) {
 		xmlMode = "foreign";
 	}
 
@@ -477,10 +458,18 @@ function renderTag(element: Element, xmlMode: XmlMode) {
 		tag += ` ${attribs}`;
 	}
 
-	// In XML mode, childless elements self-close. The HTML serializer writes an
-	// end tag for them, in SVG and MathML too
-	if (element.children.length === 0 && xmlMode === true) {
-		tag += "/>";
+	// In XML mode or foreign mode, childless elements self-close
+	if (element.children.length === 0 && xmlMode) {
+		if (xmlMode === "foreign" || inForeignContent(element)) {
+			tag += "/>";
+		} else if (singleTag.has(element.name)) {
+			// Chrome writes void HTML elements as `<br />`
+			tag += " />";
+		} else {
+			// HTML-namespace elements that are not void keep their end tag, so
+			// the output still parses as HTML
+			tag += `></${element.name}>`;
+		}
 	} else {
 		tag += ">";
 		if (element.children.length > 0) {
@@ -505,7 +494,7 @@ function renderText(element: Text, xmlMode: XmlMode) {
 			unencodedElements.has((element.parent as Element).name)
 		)
 	) {
-		data = xmlMode === true ? encodeXML(data) : escapeText(data);
+		data = xmlMode ? encodeXML(data) : escapeText(data);
 	}
 
 	return data;

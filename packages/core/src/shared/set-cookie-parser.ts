@@ -55,8 +55,10 @@ function parseString(setCookieValue: string): ParsedCookie | null {
 
 	for (const part of parts.filter(isNonEmptyString)) {
 		const sides = part.split("=");
-		const key = (sides.shift() || "").trimStart().toLowerCase();
-		const sideValue = sides.join("=");
+		// RFC 6265 5.2: leading and trailing WSP is stripped from the
+		// attribute name and value
+		const key = (sides.shift() || "").trim().toLowerCase();
+		const sideValue = sides.join("=").trim();
 
 		if (key === "expires") {
 			cookie.expires = new _Date(sideValue);

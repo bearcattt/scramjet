@@ -17,7 +17,8 @@ import { ScramjetClient } from "@client/index";
 import { Arguments, Returns, Type } from "@client/webidl";
 import { nodeClient, trustedString } from "@client/trustedtypes";
 import { rewriteHtml, unrewriteHtml } from "@rewriters/html";
-import { ForeignContext, fragmentNeedsRewrite } from "@/shared/rewriters/html";
+import { ForeignContext } from "@/shared/rewriters/html";
+import { isHtmlMimeType, isXmlMimeType } from "@/shared/mime";
 import { mirroredAttributeName } from "@client/attributes";
 import { Array_indexOf, String, String_toLowerCase } from "@/shared/snapshot";
 
@@ -97,21 +98,28 @@ export default function (client: ScramjetClient, _self: Self) {
 		apisource: string,
 		foreignContext: ForeignContext
 	) =>
-		// templates rendered into the page mostly carry nothing to rewrite,
-		// and parsing and reserializing them was most of what setting
-		// innerHTML cost
-		!fragmentNeedsRewrite(html, client.context)
-			? html
-			: rewriteHtml(html, client.context, client.meta, {
-					loadScripts: false,
-					inline: true,
-					source: client.url.href,
-					apisource,
-					foreignContext,
-				});
+		rewriteHtml(html, client.context, client.meta, {
+			loadScripts: false,
+			inline: true,
+			source: client.url.href,
+			apisource,
+			foreignContext,
+		});
 
-	const serialize = (html: string, foreignContext: ForeignContext) =>
-		unrewriteHtml(html, foreignContext, client.context);
+	/**
+	 * Whether `node`'s document is an XML document: its innerHTML/outerHTML
+	 * serialize with the XML serializer, which keeps namespaces, CDATA and
+	 * case, and self-closes empty elements. Only an XML MIME type counts -
+	 * a text/plain document is not XML, and Chrome serializes it as HTML.
+	 */
+	const isXmlDocument = (node: Node): boolean => {
+		const owner = new client.native.Node(node).ownerDocument;
+		if (!owner) return false;
+		return isXmlMimeType(new client.native.Document(owner).contentType);
+	};
+
+	const serialize = (html: string, foreignContext: ForeignContext, node: Node) =>
+		unrewriteHtml(html, foreignContext, client.context, isXmlDocument(node));
 
 	/**
 	 * The markup of a script or a style: its children, with each Text child
@@ -145,7 +153,8 @@ export default function (client: ScramjetClient, _self: Self) {
 				case 1: // Element
 					out += serialize(
 						new client.native.Element(child).outerHTML,
-						insideForeignContext(client, child as Element)
+						insideForeignContext(client, child as Element),
+						child
 					);
 					break;
 			}
@@ -206,7 +215,11 @@ export default function (client: ScramjetClient, _self: Self) {
 				return rawTextMarkup(this);
 			}
 
-			return serialize(super.innerHTML, foreignContextForElement(client, this));
+			return serialize(
+				super.innerHTML,
+				foreignContextForElement(client, this),
+				this
+			);
 		}
 
 		@Type("(TrustedHTML or [LegacyNullToEmptyString] DOMString)")
@@ -235,7 +248,11 @@ export default function (client: ScramjetClient, _self: Self) {
 		get outerHTML(): string {
 			// the serialization contains this element's own tag, so it has to be
 			// re-parsed in the context that tag sits in
-			return serialize(super.outerHTML, insideForeignContext(client, this));
+			return serialize(
+				super.outerHTML,
+				insideForeignContext(client, this),
+				this
+			);
 		}
 
 		@Arguments("(TrustedHTML or DOMString)", "optional SetHTMLUnsafeOptions")
@@ -300,7 +317,8 @@ export default function (client: ScramjetClient, _self: Self) {
 
 			return serialize(
 				super.getHTML(options),
-				foreignContextForElement(client, this)
+				foreignContextForElement(client, this),
+				this
 			);
 		}
 
@@ -360,7 +378,8 @@ export default function (client: ScramjetClient, _self: Self) {
 		get innerHTML(): string {
 			return serialize(
 				super.innerHTML,
-				foreignContextForElement(client, super.host)
+				foreignContextForElement(client, super.host),
+				super.host
 			);
 		}
 
@@ -395,7 +414,8 @@ export default function (client: ScramjetClient, _self: Self) {
 		getHTML(options?: GetHTMLOptions): string {
 			return serialize(
 				super.getHTML(options),
-				foreignContextForElement(client, super.host)
+				foreignContextForElement(client, super.host),
+				super.host
 			);
 		}
 	});
@@ -524,29 +544,14 @@ export default function (client: ScramjetClient, _self: Self) {
 		@Returns("Document")
 		parseFromString(string: string, type: DOMParserSupportedType): Document {
 			const html = String(string);
-			// converted once, as the IDL enum is: a value whose string changes
-			// between conversions must not pick one parser here and another in
-			// the browser
-			// `String()` would render a Symbol where the IDL conversion throws
-			// for it: let the browser say so
-			if (typeof type === "symbol") return super.parseFromString(html, type);
-			const mime = String(type) as DOMParserSupportedType;
-			// the enum takes exactly this spelling for HTML; anything else the
-			// browser parses as XML or refuses. Compared as is, not through a
-			// helper that calls string methods the page can replace
-			const isHtml = mime === "text/html";
-
-			// HTML only: an XML document's DTD can spell a name out with
-			// character references, which the scan would not see
-			if (isHtml && !fragmentNeedsRewrite(html, client.context)) {
-				return super.parseFromString(html, mime);
-			}
+			const mime = String(type);
+			const isHtml = isHtmlMimeType(mime);
 
 			// malformed XML is the browser's to report: the rewriter's parse
 			// would repair it on the way through, and the page would never see
 			// its `<parsererror>`
 			if (!isHtml) {
-				const original = super.parseFromString(html, mime);
+				const original = super.parseFromString(html, type);
 				if (new client.native.Document(original).querySelector("parsererror")) {
 					return original;
 				}
@@ -560,7 +565,7 @@ export default function (client: ScramjetClient, _self: Self) {
 					apisource: "DOMParser.prototype.parseFromString",
 					...(isHtml ? { scriptingEnabled: false } : { xmlMode: true }),
 				}),
-				mime
+				type
 			);
 		}
 	});

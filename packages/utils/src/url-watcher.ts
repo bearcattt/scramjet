@@ -20,18 +20,27 @@ export class UrlWatcherPlugin extends ManagedPlugin {
 		this.tap(frame.hooks.init.post, (context) => {
 			if (!context.isTopLevel) return;
 
-			const notify = () => {
-				this.onUrlChange(context.client.url.href);
+			let lastUrl = "";
+
+			const notify = (url?: string) => {
+				const href = url ?? context.client.url.href;
+				if (href === lastUrl) return;
+				lastUrl = href;
+				this.onUrlChange(href);
 			};
 
 			notify();
 
 			this.tap(context.client.hooks.lifecycle.navigate, (_context, props) => {
-				this.onUrlChange(props.url);
+				notify(props.url);
 			});
 
-			// TODO: this will probably make it fire twice if it was triggered by location.hash
-			context.window.addEventListener("hashchange", notify, { capture: true });
+			// a navigate already fired by `location.hash` is deduped by `notify`;
+			// this listener is what catches the browser's own hash navigations
+			// (anchor clicks, back/forward) that no intercepted setter saw
+			context.window.addEventListener("hashchange", () => notify(), {
+				capture: true,
+			});
 		});
 	}
 }

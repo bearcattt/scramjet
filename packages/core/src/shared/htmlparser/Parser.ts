@@ -9,7 +9,6 @@ import {
     Object_hasOwn,
     Object_setPrototypeOf,
     RegExp_exec,
-    String_charCodeAt,
     String_fromCodePoint as fromCodePoint,
     String_slice,
     String_toLowerCase,
@@ -114,35 +113,25 @@ const voidElements = new SafeSet([
     "wbr",
 ]);
 
+const foreignContextElements = new SafeSet(["math", "svg"]);
+
 /**
- * Start tags that leave foreign content for HTML (the HTML Standard's rules
- * for parsing tokens in foreign content). `font` does too, with a `color`,
- * `face` or `size` attribute; the parser decides that before it has read
- * them, so it isn't here.
+ * Elements that can be used to integrate HTML content within foreign namespaces (e.g., SVG or MathML).
+ *
+ * Entries must use the SVG-adjusted casing (e.g. "foreignObject" not
+ * "foreignobject") since they are compared against adjusted tag names.
  */
-const foreignBreakoutElements = new SafeSet([
-    "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div",
-    "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head",
-    "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p",
-    "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup",
-    "table", "tt", "u", "ul", "var",
+const htmlIntegrationElements = new SafeSet([
+    "mi",
+    "mo",
+    "mn",
+    "ms",
+    "mtext",
+    "annotation-xml",
+    "foreignObject",
+    "desc",
+    "title",
 ]);
-
-/** HTML integration points in SVG. */
-const svgIntegrationElements = new SafeSet(["foreignObject", "desc", "title"]);
-
-/** MathML text integration points (`annotation-xml` is decided by its encoding). */
-const mathIntegrationElements = new SafeSet(["mi", "mo", "mn", "ms", "mtext"]);
-
-/** ASCII lowercase, and nothing else. */
-function asciiLower(s: string): string {
-    let out = "";
-    for (let i = 0; i < s.length; i++) {
-        const c = String_charCodeAt(s, i);
-        out += fromCodePoint(c >= 0x41 && c <= 0x5a ? c + 0x20 : c);
-    }
-    return out;
-}
 
 const svgTagNameAdjustments = new SafeMap<string, string>([
     ["altglyph", "altGlyph"],
@@ -286,8 +275,6 @@ export interface Handler {
     onend(): void;
     onerror(error: Error): void;
     onclosetag(name: string, isImplied: boolean): void;
-    /** Scramjet: the `>` of the end tag last reported has been read. */
-    onclosetagend(): void;
     onopentagname(name: string): void;
     /**
      *
@@ -342,19 +329,6 @@ export class Parser implements Callbacks {
     /** We are parsing HTML. Inverse of the `xmlMode` option. */
     private readonly htmlMode: boolean;
     private readonly tokenizer: Tokenizer;
-
-    /** Scramjet: whether the start tag being read ended in `/>`. */
-    selfClosing = false;
-    /** Scramjet: whether the start tag being read is in foreign content. */
-    private openTagForeign = false;
-    /** Scramjet: an `annotation-xml` start tag's `encoding`, read so far. */
-    private annotationEncoding: string | null = null;
-    /** Scramjet: the namespace of the element whose start tag is being read. */
-    elementNamespace: "html" | "svg" | "math" = "html";
-    /** Scramjet: per open element (as `stack`), its namespace. */
-    private readonly stackNs: NullArray<ForeignContext> = nullArray();
-    /** Scramjet: per open element, whether it pushed a `foreignContext`. */
-    private readonly stackPushes: NullArray<boolean> = nullArray();
 
     private readonly buffers: NullArray<string> = nullArray();
     private bufferOffset = 0;
@@ -415,22 +389,6 @@ export class Parser implements Callbacks {
     /** @internal */
     isInForeignContext(): boolean {
         return this.foreignContext[0] !== ForeignContext.None;
-    }
-
-    /** @internal */
-    isCdataAllowed(): boolean {
-        return (
-            !this.htmlMode ||
-            !!this.options.recognizeCDATA ||
-            this.isInForeignContext()
-        );
-    }
-
-    /** @internal */
-    onclosetagend(endIndex: number): void {
-        this.endIndex = endIndex;
-        this.startIndex = endIndex + 1;
-        this.cbs.onclosetagend?.();
     }
 
     /** @internal */
@@ -503,37 +461,16 @@ export class Parser implements Callbacks {
     private emitOpenTag(name: string) {
         this.openTagStart = this.startIndex;
         this.tagname = name;
-        this.selfClosing = false;
-        this.annotationEncoding = null;
 
         /*
-         * The spec ignores a second <form> when one is already open, outside
-         * a template. Setting tagname to "" suppresses all downstream
-         * effects: attribs stays null so endOpenTag is a no-op, and
-         * closeCurrentTag can't match "" on the stack.
+         * The spec ignores a second <form> when one is already open.
+         * Setting tagname to "" suppresses all downstream effects: attribs
+         * stays null so endOpenTag is a no-op, and closeCurrentTag can't
+         * match "" on the stack.
          */
-        if (
-            this.htmlMode &&
-            name === "form" &&
-            Array_includes(this.stack, "form") &&
-            !Array_includes(this.stack, "template")
-        ) {
+        if (this.htmlMode && name === "form" && Array_includes(this.stack, "form")) {
             this.tagname = "";
             return;
-        }
-
-        // Scramjet: these start tags leave foreign content
-        let brokeOut = false;
-        if (
-            this.htmlMode &&
-            this.isInForeignContext() &&
-            foreignBreakoutElements.has(name)
-        ) {
-            while (this.stack.length > 0 && this.isInForeignContext()) {
-                this.popElement(true);
-            }
-            // a fragment parsed inside SVG or MathML has nothing left to pop
-            brokeOut = this.isInForeignContext();
         }
 
         const impliesClose = this.htmlMode && openImpliesClose.get(name);
@@ -543,62 +480,18 @@ export class Parser implements Callbacks {
                 this.popElement(true);
             }
         }
-
-        /*
-         * Scramjet: the namespace the element is in, and the one its
-         * children are parsed in. HTML rules (outside foreign content, or at
-         * an integration point) make `svg` SVG, `math` MathML and anything
-         * else HTML. In foreign content an element is in its parent's
-         * namespace. An element is an integration point only in its own
-         * namespace; `annotation-xml` is decided at the end of its start tag,
-         * by its encoding.
-         */
-        const current = this.foreignContext[0];
-        let ns: ForeignContext;
-        if (!this.htmlMode) {
-            ns = ForeignContext.None;
-        } else if (current === ForeignContext.None || brokeOut) {
-            ns =
-                name === "svg"
-                    ? ForeignContext.Svg
-                    : name === "math"
-                      ? ForeignContext.MathML
-                      : ForeignContext.None;
-        } else if (
-            name === "svg" &&
-            current === ForeignContext.MathML &&
-            this.stack.length > 0 &&
-            this.stack[0] === "annotation-xml"
-        ) {
-            ns = ForeignContext.Svg;
-        } else {
-            ns = current;
-        }
-        this.openTagForeign = ns !== ForeignContext.None;
-        this.elementNamespace =
-            ns === ForeignContext.Svg
-                ? "svg"
-                : ns === ForeignContext.MathML
-                  ? "math"
-                  : "html";
-
         if (!this.isVoidElement(name)) {
-            let inner = ns;
-            if (ns === ForeignContext.Svg && svgIntegrationElements.has(name)) {
-                inner = ForeignContext.None;
-            } else if (
-                ns === ForeignContext.MathML &&
-                mathIntegrationElements.has(name)
-            ) {
-                inner = ForeignContext.None;
-            }
-            const pushes =
-                inner !== current ||
-                (ns === ForeignContext.MathML && name === "annotation-xml");
             Array_unshift(this.stack, name);
-            Array_unshift(this.stackNs, ns);
-            Array_unshift(this.stackPushes, pushes);
-            if (pushes) Array_unshift(this.foreignContext, inner);
+
+            if (this.htmlMode) {
+                if (name === "svg") {
+                    Array_unshift(this.foreignContext, ForeignContext.Svg);
+                } else if (name === "math") {
+                    Array_unshift(this.foreignContext, ForeignContext.MathML);
+                } else if (htmlIntegrationElements.has(name)) {
+                    Array_unshift(this.foreignContext, ForeignContext.None);
+                }
+            }
         }
         this.cbs.onopentagname?.(name);
         if (this.cbs.onopentag) this.attribs = Object_create(null);
@@ -606,23 +499,6 @@ export class Parser implements Callbacks {
 
     private endOpenTag(isImplied: boolean) {
         this.startIndex = this.openTagStart;
-
-        /*
-         * Scramjet: a MathML `annotation-xml` is an HTML integration point
-         * when its encoding is `text/html` or `application/xhtml+xml`.
-         */
-        if (
-            this.tagname === "annotation-xml" &&
-            this.stack[0] === "annotation-xml" &&
-            this.stackNs[0] === ForeignContext.MathML &&
-            this.stackPushes[0] &&
-            this.annotationEncoding !== null
-        ) {
-            const encoding = asciiLower(this.annotationEncoding);
-            if (encoding === "text/html" || encoding === "application/xhtml+xml") {
-                this.foreignContext[0] = ForeignContext.None;
-            }
-        }
 
         if (this.attribs) {
             this.cbs.onopentag?.(this.tagname, this.attribs, isImplied);
@@ -699,14 +575,7 @@ export class Parser implements Callbacks {
      */
     onselfclosingtag(endIndex: number): void {
         this.endIndex = endIndex;
-        /*
-         * Scramjet: the slash counts for an element in SVG or MathML, which
-         * is decided by the element, not by what its children are parsed as:
-         * `<svg><title/>` and `<svg/>` close. On an HTML element it is
-         * ignored, and `selfClosing` says only what was honoured.
-         */
-        if (this.recognizeSelfClosing || this.openTagForeign) {
-            this.selfClosing = true;
+        if (this.recognizeSelfClosing || this.isInForeignContext()) {
             this.closeCurrentTag(false);
 
             // Set `startIndex` for next node
@@ -725,8 +594,11 @@ export class Parser implements Callbacks {
     private popElement(implied: boolean): void {
         // biome-ignore lint/style/noNonNullAssertion: The element is guaranteed to exist.
         const element = Array_shift(this.stack)!;
-        Array_shift(this.stackNs);
-        if (Array_shift(this.stackPushes)) {
+        if (
+            this.htmlMode &&
+            (foreignContextElements.has(element) ||
+                htmlIntegrationElements.has(element))
+        ) {
             Array_shift(this.foreignContext);
         }
         this.cbs.onclosetag?.(element, implied);
@@ -795,13 +667,6 @@ export class Parser implements Callbacks {
 
         if (this.attribs && !Object_hasOwn(this.attribs, this.attribname)) {
             this.attribs[this.attribname] = this.attribvalue;
-        }
-        if (
-            this.tagname === "annotation-xml" &&
-            this.attribname === "encoding" &&
-            this.annotationEncoding === null
-        ) {
-            this.annotationEncoding = this.attribvalue;
         }
         this.attribvalue = "";
     }
@@ -925,9 +790,6 @@ export class Parser implements Callbacks {
         this.attribvalue = "";
         this.attribs = null;
         this.stack.length = 0;
-        this.stackNs.length = 0;
-        this.stackPushes.length = 0;
-        this.selfClosing = false;
         this.startIndex = 0;
         this.endIndex = 0;
         this.cbs.onparserinit?.(this);

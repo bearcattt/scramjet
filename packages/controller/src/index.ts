@@ -60,7 +60,13 @@ export const config: Config = {
 		decode: (url: string) => {
 			if (!url) return url;
 
-			return decodeURIComponent(url);
+			// a path can hold a bare or malformed `%`; the browser keeps those
+			// literal, so a failed decode falls back to the input
+			try {
+				return decodeURIComponent(url);
+			} catch {
+				return url;
+			}
 		},
 	},
 };
@@ -262,6 +268,11 @@ export class Controller {
 		}
 
 		const resp = await fetch(this.config.wasmPath);
+		if (!resp.ok) {
+			throw new Error(
+				`Failed to load rewriter wasm from ${this.config.wasmPath}: ${resp.status} ${resp.statusText}`
+			);
+		}
 		setWasm(await resp.arrayBuffer());
 		this.wasmAlreadyFetched = true;
 	}
@@ -281,6 +292,11 @@ export class Controller {
 				if (path === frame.prefix + this.config.virtualWasmPath) {
 					if (!this.wasmPayload) {
 						const resp = await fetch(this.config.wasmPath);
+						if (!resp.ok) {
+							throw new Error(
+								`Failed to load rewriter wasm from ${this.config.wasmPath}: ${resp.status} ${resp.statusText}`
+							);
+						}
 						const buf = await resp.arrayBuffer();
 						const b64 = btoa(
 							new Uint8Array(buf)
@@ -321,7 +337,7 @@ export class Controller {
 					referrer: data.referrer,
 					body: data.body,
 					cache: data.cache,
-					clientId: data.clientId ?? "",
+					clientId: data.clientId,
 				});
 
 				return [
@@ -467,7 +483,9 @@ export class Controller {
 			}),
 			this.loadScramjetWasm(),
 			this.loadSavedCookies(true),
-		]).then(() => undefined);
+		]).then(() => {
+			this.isReady = true;
+		});
 
 		this.rpc = new RpcHelper<Controllerbound, SWbound>(
 			this.methods,
@@ -594,12 +612,15 @@ export class Controller {
 		}
 
 		this.cookieSyncPromise = (async () => {
+			// cleared before the await: a broadcast that arrives while the
+			// read is in flight must leave it dirty, or its newer state is
+			// never loaded
+			this.cookieSyncDirty = false;
 			const persisted = await readCookieState();
 			if (persisted && persisted.updatedAt > this.cookieUpdatedAt) {
 				this.cookieJar.load(persisted.cookies);
 				this.cookieUpdatedAt = persisted.updatedAt;
 			}
-			this.cookieSyncDirty = false;
 		})().finally(() => {
 			this.cookieSyncPromise = null;
 		});
@@ -632,7 +653,7 @@ export class Controller {
 	}
 
 	createFrame(element?: HTMLIFrameElement, options: FrameOptions = {}): Frame {
-		if (!this.ready) {
+		if (!this.isReady) {
 			throw new Error(
 				"Controller is not ready! Try awaiting controller.wait()"
 			);
@@ -751,11 +772,7 @@ export class Frame {
 					(()=>{
 						const { ScramjetClient, CookieJar, setWasm } = $scramjet;
 
-						setWasm(
-							Uint8Array.fromBase64
-								? Uint8Array.fromBase64(self.WASM)
-								: Uint8Array.from(atob(self.WASM), (c) => c.charCodeAt(0))
-						);
+						setWasm(Uint8Array.from(atob(self.WASM), (c) => c.charCodeAt(0)));
 						delete self.WASM;
 
 						const sjconfig = ${JSON.stringify(this.scramjetConfig)};
@@ -872,11 +889,19 @@ export class Frame {
 	}
 
 	go(url: string) {
+		// resolve against the frame's document, not the shell page: a relative
+		// URL resolved against the shell would become a proxy-origin URL that
+		// `unrewriteUrl` later rejects
+		const currentUrl = this.element.contentWindow?.location.href;
+		const base =
+			currentUrl && currentUrl !== "about:blank"
+				? new URL(unrewriteUrl(currentUrl, this.context))
+				: new URL(location.href);
 		const encoded = rewriteUrl(url, this.context, {
 			//@ts-expect-error TODO: fix branded types leaking into core api
-			origin: new URL(location.href),
+			origin: base,
 			//@ts-expect-error TODO: fix branded types leaking into core api
-			base: new URL(location.href),
+			base: base,
 		});
 		this.element.src = this.sameDocument(url) ?? encoded;
 	}

@@ -47,7 +47,11 @@ export class RpcHelper<
 		} else if (type === "request") {
 			const method = dt.$method as keyof Local;
 			const args = dt.$args as Local[typeof method][0];
-			(this.methods[method] as any)(args)
+			// the method name comes off the wire: an unknown one must answer
+			// with an error, not throw out of onmessage and leave the caller
+			// waiting forever
+			Promise.resolve()
+				.then(() => (this.methods[method] as any)(args))
 				.then((r: any) => {
 					this.sendRaw(
 						{

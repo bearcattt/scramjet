@@ -72,7 +72,9 @@ export default function (client: ScramjetClient, _self: Self) {
 			client.box.historyUrls.set(relevantclient, urls);
 		}
 
-		const [site, fragment] = splitFragment(parsed.href);
+		const parts = splitFragment(parsed.href);
+		const site = parts[0];
+		const fragment = parts[1];
 		const known = urls.get(site);
 		if (known !== undefined) return known + (fragment ?? "");
 

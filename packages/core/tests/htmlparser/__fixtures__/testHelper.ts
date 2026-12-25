@@ -47,15 +47,10 @@ export function getEventCollector(
                 // Don't collect event
                 break;
             }
-            case "onclosetagend": {
-                // Scramjet's own hook; not one of upstream's events
-                break;
-            }
             default: {
                 const last = events[events.length - 1];
 
                 // Combine text nodes
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 if (event === "ontext" && last && last.$event === "text") {
                     (last.data[0] as string) += data[0];
                     last.endIndex = parser.endIndex;

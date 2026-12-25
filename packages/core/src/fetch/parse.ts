@@ -1,5 +1,4 @@
 import {
-	Object_entries,
 	Object_keys,
 	_Set,
 	_URL,
@@ -144,6 +143,17 @@ export function parseRequest(
 	}
 	const url = new _URL(unrewriteUrl(strippedUrl, handler.context));
 
+	if (
+		url.protocol !== "http:" &&
+		url.protocol !== "https:" &&
+		url.protocol !== "blob:" &&
+		url.protocol !== "data:"
+	) {
+		// a page must not be able to hand the transport file:, about: or a
+		// custom scheme; only the schemes the proxy itself serves
+		throw new Error(`unsupported url scheme: ${url.protocol}`);
+	}
+
 	if (url.origin === new _URL(request.rawUrl).origin) {
 		// uh oh!
 		throw new Error(
@@ -151,11 +161,19 @@ export function parseRequest(
 		);
 	}
 
+	const destination =
+		(params.destination as RequestDestination | undefined) ||
+		request.rawDestination;
+
 	// a GET form's fields: the browser replaced the action's whole query
 	// with them, which the action's own query (kept in the encoded path) has
-	// to give way to as well
+	// to give way to as well. only a navigation can be a form submission; a
+	// subresource with an extra outer parameter (a cache buster) keeps its
+	// real query and gets the parameter appended
 	if (hadExtraParams) {
-		url.search = "";
+		if (destination === "document" || destination === "iframe") {
+			url.search = "";
+		}
 		for (let i = 0; i < extras.length; i++) {
 			url.searchParams.append(extras[i][0], extras[i][1]);
 		}
@@ -180,9 +198,6 @@ export function parseRequest(
 	)
 		? (params.mode as RequestMode)
 		: undefined;
-	const destination =
-		(params.destination as RequestDestination | undefined) ||
-		request.rawDestination;
 
 	const meta: URLMeta = {
 		origin: url,

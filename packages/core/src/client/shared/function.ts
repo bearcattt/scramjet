@@ -1,3 +1,4 @@
+import { rewriteJs } from "@rewriters/js";
 import { ScramjetClient, ProxyCtx, Proxy } from "@client/index";
 import { assertEvalAllowed } from "@client/csp";
 import { String } from "@/shared/snapshot";
@@ -23,9 +24,13 @@ function rewriteFunction<T extends string, U extends "construct" | "apply">(
 	// TODO: also check if the function comes from a weird realm. if so we need to completely block it or do something else weird
 	// not much point rewriting the javascript if it's executing in the top level
 
-	const content = client.rewriteEvaluated(
+	const content = rewriteJs(
 		`return ${stringifiedFunction}`,
-		"(function proxy)"
+		"(function proxy)",
+		client.context,
+		client.meta,
+		false,
+		client
 	);
 	ctx.return(ctx.fn(content)());
 }

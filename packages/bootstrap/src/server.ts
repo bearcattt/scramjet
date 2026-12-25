@@ -90,7 +90,14 @@ addEventListener("fetch", (e) => {
 		const contentType = req.url.endsWith(".wasm")
 			? "application/wasm"
 			: "application/javascript";
-		sendFile(res, filePath, contentType);
+		sendFile(res, filePath, contentType).catch((error) => {
+			// the request would otherwise hang with no response ever ended
+			if (!res.headersSent) {
+				res.writeHead(500, { "Content-Type": "text/plain" });
+			}
+			res.end("Failed to read file");
+			console.error(error);
+		});
 		return true;
 	}
 
@@ -103,7 +110,7 @@ function routeUpgrade(
 	head: Buffer
 ): boolean {
 	if (!req.url) return false;
-	if (!req.url.startsWith("/wisp/")) return false;
+	if (!req.url.startsWith(config.wispPath)) return false;
 
 	wisp.routeRequest(req, socket, head);
 	return true;

@@ -17,8 +17,12 @@ export function normalizeContentType(
 	headers.set("content-type", "text/html; charset=utf-8");
 }
 
+// https://fetch.spec.whatwg.org/#redirect-status - 300, 304, 305 and 306 are
+// not redirects, and a 304 has no Location to follow
+const REDIRECT_STATUSES = new _Set([301, 302, 303, 307, 308]);
+
 export function isRedirect(response: BareResponse) {
-	return response.status >= 300 && response.status < 400;
+	return REDIRECT_STATUSES.has(response.status);
 }
 
 export function isDocument(parsed: ScramjetFetchParsed) {

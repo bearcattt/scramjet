@@ -15,6 +15,7 @@ import {
 	String_indexOf,
 	String_startsWith,
 	String_substring,
+	String_toLowerCase,
 	URL_createObjectURL,
 } from "../snapshot";
 
@@ -164,9 +165,14 @@ export function rewriteBlob(
 	context: ScramjetContext,
 	meta: URLMeta
 ) {
-	const blob = new _URL(url.substring("blob:".length));
+	try {
+		const blob = new _URL(String_substring(url, "blob:".length));
 
-	return "blob:" + meta.origin.origin + blobTail(blob);
+		return "blob:" + meta.origin.origin + blobTail(blob);
+	} catch {
+		// `blob:null/...` from an opaque origin, or malformed: nothing to map
+		return url;
+	}
 }
 
 export function unrewriteBlob(
@@ -174,9 +180,13 @@ export function unrewriteBlob(
 	context: ScramjetContext,
 	_meta: URLMeta
 ) {
-	const blob = new _URL(url.substring("blob:".length));
+	try {
+		const blob = new _URL(String_substring(url, "blob:".length));
 
-	return "blob:" + context.prefix.origin + blobTail(blob);
+		return "blob:" + context.prefix.origin + blobTail(blob);
+	} catch {
+		return url;
+	}
 }
 
 function dataToBlob(url: string) {
@@ -235,39 +245,50 @@ export function rewriteUrl(
 	options?: RewriteUrlOptions
 ) {
 	url = String(url);
+	// scheme matching is ASCII case-insensitive (the URL parser normalizes
+	// it). only the prefix: a multi-megabyte data: URL must not be copied
+	const scheme = String_toLowerCase(String_substring(url, 0, 12));
 
-	if (String_startsWith(url, "javascript:")) {
+	if (String_startsWith(scheme, "javascript:")) {
 		return (
 			"javascript:" +
 			rewriteJs(
-				url.slice("javascript:".length),
+				String_substring(url, "javascript:".length),
 				"(javascript: url)",
 				context,
 				meta
 			)
 		);
-	} else if (String_startsWith(url, "blob:")) {
+	} else if (String_startsWith(scheme, "blob:")) {
 		return context.prefix.href + url;
-	} else if (String_startsWith(url, "data:")) {
+	} else if (String_startsWith(scheme, "data:")) {
 		const URL_MAX_LENGTH = 1024 * 1024 * 2;
 		const BUFFER = 1024;
 		// chrome will explode if you make a request to a service worker with a 2MB+ URL
 		// there's an okayish workaround which is just Pretending It's a Blob
 		if (url.length + context.prefix.href.length + BUFFER > URL_MAX_LENGTH) {
-			const { objectUrl } = dataToBlob(url);
-			return (
-				context.prefix.href +
-				rewriteBlob(objectUrl, context, meta) +
-				"?" +
-				QP.fakeDataURL +
-				"=1"
-			);
+			// one malformed oversized data: URL must not abort the whole
+			// document rewrite: on any failure it goes through as it is
+			try {
+				const blob = dataToBlob(url);
+				if (blob) {
+					return (
+						context.prefix.href +
+						rewriteBlob(blob.objectUrl, context, meta) +
+						"?" +
+						QP.fakeDataURL +
+						"=1"
+					);
+				}
+			} catch {
+				// invalid base64 or an unparseable URL
+			}
 		}
 
 		return context.prefix.href + url;
 	} else if (
-		String_startsWith(url, "mailto:") ||
-		String_startsWith(url, "about:")
+		String_startsWith(scheme, "mailto:") ||
+		String_startsWith(scheme, "about:")
 	) {
 		return url;
 	} else {

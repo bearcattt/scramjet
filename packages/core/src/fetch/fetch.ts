@@ -10,7 +10,7 @@ import {
 	ScramjetFetchRequest,
 	ScramjetFetchResponse,
 } from ".";
-import { rewriteUrl, unrewriteBlob, unrewriteUrl } from "@rewriters/url";
+import { rewriteUrl, unrewriteBlob } from "@rewriters/url";
 import {
 	QP,
 	type QueryParamKey,
@@ -118,6 +118,8 @@ export async function doHandleFetch(
 			(request.method === "GET" || request.method === "HEAD") &&
 			needsCriticalRestart(first, newheaders)
 		) {
+			// the dropped response's connection is released before the retry
+			await response.body?.cancel();
 			// what the dropped response set is sent with its retry
 			await handleCookies(handler, request, parsed, response.rawHeaders);
 			newheaders = rewriteRequestHeaders(request, handler, parsed);
@@ -139,8 +141,9 @@ export async function doHandleFetch(
 		response.rawHeaders
 	);
 
-	if (isRedirect(response)) {
-		const location = new _URL(responseHeaders.get("location"));
+	const locationHeader = responseHeaders.get("location");
+	if (isRedirect(response) && locationHeader !== null) {
+		const location = new _URL(locationHeader);
 
 		// the initiator never changes through a redirect chain, and is handed on
 		// as `$io` for the hops where the browser no longer says who it was
@@ -194,6 +197,9 @@ export async function doHandleFetch(
 		if (parsed.isIframe) location.searchParams.set(QP.isIframe, "1");
 
 		responseHeaders.set("location", location.href);
+
+		// the redirect body is never read: release the transport's stream
+		await response.body?.cancel();
 	}
 
 	if (response.body && !isRedirect(response)) {

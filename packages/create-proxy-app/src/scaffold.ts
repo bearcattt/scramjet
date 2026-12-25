@@ -38,16 +38,13 @@ async function template(template: string, projectName: string) {
 			);
 		}
 	} catch (err: any) {
-		//remove the dir if it's likely to be created by the CLI
-		if (
-			projectName !== "." &&
-			projectName !== "./" &&
-			projectName.startsWith("../")
-		) {
-			try {
+		// Remove the directory only if it is empty: the CLI may have created it,
+		// but it must never delete anything the user already had there.
+		try {
+			if (fs.readdirSync(projectName).length === 0) {
 				fs.rmdirSync(projectName);
-			} catch (_) {}
-		}
+			}
+		} catch (_) {}
 		if (err.message.includes("404")) {
 			throw new Error(
 				"It looks like we were not able to get the template. \n Please try again later"

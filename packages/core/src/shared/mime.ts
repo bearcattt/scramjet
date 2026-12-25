@@ -1,21 +1,32 @@
 // WARNING: SLOP FILE
 // DO NOT TRUST THIS CODE
 
-import { _Set } from "./snapshot";
+import {
+	_Set,
+	String_charCodeAt,
+	String_fromCharCode,
+} from "./snapshot";
 
 /**
  * MIME type groups (WHATWG-style), for classifying MIME types.
  * @see https://mimesniff.spec.whatwg.org/#mime-type-groups
  */
 
-const HTTP_WHITESPACE = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
+const HTTP_WHITESPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g;
 
 function trimHttpWhitespace(s: string): string {
 	return s.replace(HTTP_WHITESPACE, "");
 }
 
+// https://infra.spec.whatwg.org/#ascii-lowercase - only A-Z change;
+// `toLowerCase` would also fold non-ASCII (Kelvin sign, dotted I).
 function asciiLower(s: string): string {
-	return s.toLowerCase();
+	let out = "";
+	for (let i = 0; i < s.length; i++) {
+		const c = String_charCodeAt(s, i);
+		out += c >= 0x41 && c <= 0x5a ? String_fromCharCode(c + 0x20) : s[i];
+	}
+	return out;
 }
 
 export interface ParsedMimeType {
