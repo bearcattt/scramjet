@@ -10,6 +10,7 @@ export default definePackage(import.meta.dirname, {
 			deps: ["core:build"],
 			inputs: [
 				"src/**",
+				"../rpc/**",
 				"package.json",
 				"tsconfig*.json",
 				"../../rspack.config.ts",

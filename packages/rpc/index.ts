@@ -2,6 +2,8 @@ export type RpcDescription = {
 	[method: string]: [args: any, returnType: any] | [args: any] | [];
 };
 
+const hasOwn = Object.prototype.hasOwnProperty;
+
 export type MethodsDefinition<Description extends RpcDescription> = {
 	[Method in keyof Description]: (
 		...args: Description[Method] extends [infer A, ...any[]] ? [A] : []
@@ -45,13 +47,31 @@ export class RpcHelper<
 				cb.resolve(data);
 			}
 		} else if (type === "request") {
-			const method = dt.$method as keyof Local;
-			const args = dt.$args as Local[typeof method][0];
-			// the method name comes off the wire: an unknown one must answer
-			// with an error, not throw out of onmessage and leave the caller
-			// waiting forever
+			const method = dt.$method;
+			// the method name comes off the wire: only own functions defined on
+			// `methods` are callable, not `toString` / `constructor` / `__proto__`
+			if (
+				typeof method !== "string" ||
+				!hasOwn.call(this.methods, method) ||
+				typeof (this.methods as any)[method] !== "function"
+			) {
+				this.sendRaw(
+					{
+						[this.id]: {
+							$type: "response",
+							$token: dt.$token,
+							$error: `Unknown RPC method: ${String(method)}`,
+						},
+					},
+					[]
+				);
+				return;
+			}
+			const args = dt.$args as Local[typeof method] extends [infer A, ...any[]]
+				? A
+				: undefined;
 			Promise.resolve()
-				.then(() => (this.methods[method] as any)(args))
+				.then(() => (this.methods[method as keyof Local] as any)(args))
 				.then((r: any) => {
 					this.sendRaw(
 						{
@@ -61,7 +81,7 @@ export class RpcHelper<
 								$data: r?.[0],
 							},
 						},
-						r?.[1]
+						r?.[1] ?? []
 					);
 				})
 				.catch((err: any) => {
@@ -80,6 +100,11 @@ export class RpcHelper<
 		}
 	}
 
+	/** Correctly-spelled alias for {@link recieve}. */
+	receive(data: any) {
+		this.recieve(data);
+	}
+
 	call<Method extends keyof Remote>(
 		method: Method,
 		args: Remote[Method][0],
@@ -88,17 +113,23 @@ export class RpcHelper<
 		const token = this.counter++;
 		return new Promise((resolve, reject) => {
 			this.promiseCallbacks.set(token, { resolve, reject });
-			this.sendRaw(
-				{
-					[this.id]: {
-						$type: "request",
-						$method: method,
-						$args: args,
-						$token: token,
+			try {
+				this.sendRaw(
+					{
+						[this.id]: {
+							$type: "request",
+							$method: method,
+							$args: args,
+							$token: token,
+						},
 					},
-				},
-				transfer
-			);
+					transfer
+				);
+			} catch (err) {
+				// a failed postMessage must not leave a pending entry behind
+				this.promiseCallbacks.delete(token);
+				reject(err);
+			}
 		});
 	}
 }
