@@ -18,6 +18,7 @@ import {
 	Object_defineProperty,
 	Reflect_apply,
 	Reflect_get,
+	String,
 	String_startsWith,
 	Symbol_iterator,
 	_URL,
@@ -248,7 +249,10 @@ export default function (client: ScramjetClient, self: Self) {
 			credentials: "RequestCredentials",
 			duplex: "RequestDuplex",
 			headers: convertHeaders,
-			integrity: "DOMString",
+			// let the native constructor report the Symbol TypeError with its
+			// full "Failed to construct 'Request': ..." message
+			integrity: (value: unknown) =>
+				typeof value === "symbol" ? value : String(value),
 			keepalive: "boolean",
 			method: "ByteString",
 			mode: "RequestMode",
