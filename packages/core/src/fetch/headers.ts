@@ -27,6 +27,7 @@ import {
 	isDocument,
 } from "./util";
 import { isFetchPreload } from "@/shared/htmlRules";
+import { replaceRefreshUrl } from "@/shared/refresh";
 import {
 	applyClientHints,
 	clientHintsAllowed,
@@ -210,6 +211,18 @@ export async function rewriteResponseHeaders(
 			const rewrittenUrl = rewriteUrl(url, handler.context, parsed.meta);
 			headers.set(urlHeader, rewrittenUrl);
 		}
+	}
+
+	if (headers.has("refresh")) {
+		const refresh = headers.get("refresh")!;
+		headers.set(
+			"refresh",
+			replaceRefreshUrl(refresh, (url) =>
+				rewriteUrl(url, handler.context, parsed.meta, {
+					navigateType: "location",
+				})
+			)
+		);
 	}
 
 	if (headers.has("link")) {

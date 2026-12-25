@@ -383,4 +383,33 @@ export default [
 			assertEqual(unrewriteCss(rewritten, context), input);
 		},
 	}),
+	cssRewriteTest({
+		name: "rewriter-css-import-uppercase-url-function",
+		url: "/styles/theme.css",
+		fn: (url, encoded) => [
+			`@import URL("${url}");`,
+			`@import URL("${encoded}");`,
+		],
+	}),
+	cssRewriteTest({
+		name: "rewriter-css-image-set-string-url",
+		url: "/img/i.png",
+		fn: (url, encoded) => [
+			`a{background-image:image-set("${url}" 1x, url(${url}) 2x)}`,
+			`a{background-image:image-set("${encoded}" 1x, url(${encoded}) 2x)}`,
+		],
+	}),
+	directTest({
+		name: "rewriter-css-url-in-string-literal-unchanged",
+		fn: ({ assertEqual }) => {
+			const { context, meta } = createRewriteContext();
+			const input =
+				'a{content:"url(/not-a-request.png)"; background-image:url(/real.png)}';
+			assertEqual(
+				rewriteCss(input, context, meta),
+				`a{content:"url(/not-a-request.png)"; background-image:url(${rewriteUrl("/real.png", context, meta)})}`,
+				"only the real url() token is rewritten"
+			);
+		},
+	}),
 ];

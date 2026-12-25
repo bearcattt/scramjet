@@ -16,7 +16,7 @@ import {
 	mirroredAttributeName,
 	nullNamespace,
 } from "@client/attributes";
-import { String } from "@/shared/snapshot";
+import { String, String_indexOf } from "@/shared/snapshot";
 import { rewriteAttributeSelectors } from "@client/selectors";
 
 export default function (client: ScramjetClient, _self: Self) {
@@ -159,7 +159,7 @@ export default function (client: ScramjetClient, _self: Self) {
 				// namespace, must throw the error the native would raise
 				if (
 					!isValidAttributeLocalName(qualifiedName) ||
-					(namespace === null && qualifiedName.includes(":"))
+					(namespace === null && String_indexOf(qualifiedName, ":") !== -1)
 				) {
 					super.setAttributeNS(namespace, qualifiedName, text);
 				}
@@ -191,7 +191,7 @@ export default function (client: ScramjetClient, _self: Self) {
 			) {
 				if (
 					!isValidAttributeLocalName(qualifiedName) ||
-					qualifiedName.includes(":")
+					String_indexOf(qualifiedName, ":") !== -1
 				) {
 					super.setAttributeNS(namespace, qualifiedName, live);
 				}

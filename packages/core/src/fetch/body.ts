@@ -44,6 +44,7 @@ export async function rewriteBody(
 	if (
 		request.method === "HEAD" ||
 		response.status === 204 ||
+		response.status === 205 ||
 		response.status === 304
 	) {
 		return response.body as BodyType;

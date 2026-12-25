@@ -426,24 +426,61 @@ export function canHaveItsURLRewritten(document: URL, target: URL): boolean {
 
 export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 	url = String(url);
-	if (String_startsWith(url, "javascript:")) {
+	// scheme matching is ASCII case-insensitive, as in rewriteUrl
+	const scheme = String_toLowerCase(String_substring(url, 0, 12));
+	if (String_startsWith(scheme, "javascript:")) {
 		//TODO
 		return url;
-	} else if (String_startsWith(url, "blob:")) {
+	} else if (String_startsWith(scheme, "blob:")) {
 		// realistically this shouldn't happen
 		return url;
-	} else if (String_startsWith(url, context.prefix.href + "blob:")) {
-		return url.substring(context.prefix.href.length);
-	} else if (String_startsWith(url, context.prefix.href + "data:")) {
-		return url.substring(context.prefix.href.length);
+	} else if (String_startsWith(url, context.prefix.href)) {
+		const inner = String_substring(url, context.prefix.href.length);
+		const innerScheme = String_toLowerCase(String_substring(inner, 0, 12));
+		if (
+			String_startsWith(innerScheme, "blob:") ||
+			String_startsWith(innerScheme, "data:")
+		) {
+			return inner;
+		}
+		if (String_startsWith(scheme, "http:") || String_startsWith(scheme, "https:")) {
+			const realUrl = tryCanParseURL(url);
+			if (!realUrl) return url;
+			if (realUrl.protocol != "http:" && realUrl.protocol != "https:") {
+				// custom protocol
+				return url;
+			}
+			if (!String_startsWith(realUrl.href, context.prefix.href)) {
+				dbg.error("unrewriteurl: unexpected url", url);
+				return url;
+			}
+			// as it was written - see `rewriteUrl`
+			const fragment = splitFragment(realUrl.href)[1];
+			realUrl.hash = "";
+			realUrl.search = "";
+
+			return (
+				context.interface.codecDecode(
+					String_substring(realUrl.href, context.prefix.href.length)
+				) + (fragment ?? "")
+			);
+		}
+		if (
+			String_startsWith(scheme, "mailto:") ||
+			String_startsWith(scheme, "about:")
+		) {
+			return url;
+		}
+		dbg.error("unrewriteurl: unexpected url", url);
+		return url;
 	} else if (
-		String_startsWith(url, "mailto:") ||
-		String_startsWith(url, "about:")
+		String_startsWith(scheme, "mailto:") ||
+		String_startsWith(scheme, "about:")
 	) {
 		return url;
 	} else if (
-		String_startsWith(url, "http:") ||
-		String_startsWith(url, "https:")
+		String_startsWith(scheme, "http:") ||
+		String_startsWith(scheme, "https:")
 	) {
 		const realUrl = tryCanParseURL(url);
 		if (!realUrl) return url;
@@ -462,7 +499,7 @@ export function unrewriteUrl(url: string | URL, context: ScramjetContext) {
 
 		return (
 			context.interface.codecDecode(
-				realUrl.href.slice(context.prefix.href.length)
+				String_substring(realUrl.href, context.prefix.href.length)
 			) + (fragment ?? "")
 		);
 	} else if (url == "") {

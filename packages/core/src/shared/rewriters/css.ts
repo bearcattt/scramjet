@@ -12,8 +12,55 @@ import {
 	String_fromCharCode,
 	String_fromCodePoint,
 	String_indexOf,
+	String_startsWith,
 	String_substring,
+	String_toLowerCase,
 } from "@/shared/snapshot";
+
+type SourceRange = [number, number];
+
+/**
+ * Ranges of CSS comments and quoted strings, so that `url(...)` or
+ * `image-set(...)` inside either is not treated as a token to rewrite.
+ */
+function nonCodeRanges(css: string): SourceRange[] {
+	const ranges: SourceRange[] = [];
+	let i = 0;
+	while (i < css.length) {
+		const c = String_charCodeAt(css, i);
+		if (c === 0x22 || c === 0x27) {
+			const start = i;
+			i++;
+			while (i < css.length) {
+				const sc = String_charCodeAt(css, i);
+				if (sc === 0x5c) {
+					i += 2;
+					continue;
+				}
+				i++;
+				if (sc === c) break;
+			}
+			ranges[ranges.length] = [start, i];
+		} else if (c === 0x2f && String_charCodeAt(css, i + 1) === 0x2a) {
+			const start = i;
+			const end = String_indexOf(css, "*/", i + 2);
+			i = end === -1 ? css.length : end + 2;
+			ranges[ranges.length] = [start, i];
+		} else {
+			i++;
+		}
+	}
+
+	return ranges;
+}
+
+function inRanges(ranges: SourceRange[], offset: number): boolean {
+	for (let i = 0; i < ranges.length; i++) {
+		if (offset >= ranges[i][0] && offset < ranges[i][1]) return true;
+	}
+
+	return false;
+}
 
 function isHexDigit(code: number): boolean {
 	return (
@@ -128,10 +175,187 @@ export function unrewriteCss(css: string, context: ScramjetContext) {
  * - an animation's `transform`, a `--var` - has neither, and both expressions
  * cost far more than this to run over it.
  */
-const mayHoldUrl = /url\(|@import/i;
+const mayHoldUrl = /url\(|@import|image-set\(/i;
 
 export function cssMayHoldUrl(css: string): boolean {
 	return RegExp_exec(mayHoldUrl, css) !== null;
+}
+
+/** Index after the closing quote of the string starting at `start`. */
+function stringEnd(css: string, start: number): number {
+	const quote = String_charCodeAt(css, start);
+	let i = start + 1;
+	while (i < css.length) {
+		const c = String_charCodeAt(css, i);
+		if (c === 0x5c) {
+			i += 2;
+			continue;
+		}
+		i++;
+		if (c === quote) return i;
+	}
+	return css.length;
+}
+
+/**
+ * Rewrite the quoted URL at the start of an image-set() option. Other strings
+ * in the function - `type("image/png")` - are not URLs and are left alone.
+ */
+function rewriteImageSetOptions(
+	input: string,
+	rewrite: (url: string) => string
+): string {
+	let out = "";
+	let i = 0;
+	while (i <= input.length) {
+		const start = i;
+		let depth = 0;
+		let quote = 0;
+		while (i < input.length) {
+			const c = String_charCodeAt(input, i);
+			if (quote !== 0) {
+				if (c === 0x5c) {
+					i += 2;
+					continue;
+				}
+				if (c === quote) quote = 0;
+				i++;
+				continue;
+			}
+			if (c === 0x22 || c === 0x27) {
+				quote = c;
+				i++;
+				continue;
+			}
+			if (c === 0x2f && String_charCodeAt(input, i + 1) === 0x2a) {
+				const end = String_indexOf(input, "*/", i + 2);
+				i = end === -1 ? input.length : end + 2;
+				continue;
+			}
+			if (c === 0x28) {
+				depth++;
+				i++;
+				continue;
+			}
+			if (c === 0x29) {
+				depth--;
+				i++;
+				continue;
+			}
+			if (c === 0x2c && depth === 0) break;
+			i++;
+		}
+
+		const end = i;
+		let option = String_substring(input, start, end);
+		let p = 0;
+		while (p < option.length) {
+			const c = String_charCodeAt(option, p);
+			if (isCssWhitespace(c)) {
+				p++;
+				continue;
+			}
+			if (c === 0x2f && String_charCodeAt(option, p + 1) === 0x2a) {
+				const commentEnd = String_indexOf(option, "*/", p + 2);
+				p = commentEnd === -1 ? option.length : commentEnd + 2;
+				continue;
+			}
+			break;
+		}
+		const first = String_charCodeAt(option, p);
+		if (first === 0x22 || first === 0x27) {
+			const quote = option[p];
+			const rawEnd = stringEnd(option, p);
+			const closed =
+				rawEnd > p + 1 && String_charCodeAt(option, rawEnd - 1) === String_charCodeAt(option, p);
+			if (closed) {
+				const raw = String_substring(option, p + 1, rawEnd - 1);
+				const url = decodeCssEscapes(raw);
+				if (url.length > 0 && !isFragmentOnly(url)) {
+					const rewritten = rewrite(String_trimCss(url));
+					option =
+						String_substring(option, 0, p + 1) +
+						encodeCssString(rewritten, quote) +
+						String_substring(option, rawEnd - 1);
+				}
+			}
+		}
+		out += option;
+		if (i < input.length) {
+			out += ",";
+			i++;
+		} else {
+			break;
+		}
+	}
+
+	return out;
+}
+
+function String_trimCss(value: string): string {
+	let start = 0;
+	let end = value.length;
+	while (start < end && isCssWhitespace(String_charCodeAt(value, start))) start++;
+	while (end > start && isCssWhitespace(String_charCodeAt(value, end - 1))) end--;
+	return String_substring(value, start, end);
+}
+
+/**
+ * Rewrite string URLs inside image-set() / -webkit-image-set() outside comments
+ * and strings.
+ */
+function rewriteImageSetUrls(
+	css: string,
+	type: "rewrite" | "unrewrite",
+	context: ScramjetContext,
+	meta?: URLMeta
+): string {
+	const pattern = /(?:-webkit-)?image-set\(/gi;
+	const ranges = nonCodeRanges(css);
+	const rewrite = (url: string) =>
+		type === "rewrite"
+			? rewriteUrl(url, context, meta!)
+			: unrewriteUrl(url, context);
+
+	let out = "";
+	let last = 0;
+	let match: RegExpExecArray | null;
+	while ((match = RegExp_exec(pattern, css)) !== null) {
+		const start = match.index!;
+		if (inRanges(ranges, start)) {
+			pattern.lastIndex = start + 1;
+			continue;
+		}
+		const open = start + match[0].length;
+		let i = open;
+		let depth = 1;
+		while (i < css.length && depth > 0) {
+			const c = String_charCodeAt(css, i);
+			if (c === 0x22 || c === 0x27) {
+				i = stringEnd(css, i);
+				continue;
+			}
+			if (c === 0x2f && String_charCodeAt(css, i + 1) === 0x2a) {
+				const end = String_indexOf(css, "*/", i + 2);
+				i = end === -1 ? css.length : end + 2;
+				continue;
+			}
+			if (c === 0x28) depth++;
+			else if (c === 0x29) depth--;
+			i++;
+		}
+		if (depth !== 0) break;
+		const close = i - 1;
+		const inner = String_substring(css, open, close);
+		out +=
+			String_substring(css, last, open) +
+			rewriteImageSetOptions(inner, rewrite);
+		last = close;
+		pattern.lastIndex = i;
+	}
+
+	if (last === 0) return css;
+	return out + String_substring(css, last);
 }
 
 function handleCss(
@@ -147,14 +371,17 @@ function handleCss(
 		/@import\s+(url\s*?\(.{0,9999}?\)|['"].{0,9999}?['"]|.{0,9999}?)($|\s|;)/gmi;
 	css = String(css);
 	if (!cssMayHoldUrl(css)) return css;
+	const commentRanges = nonCodeRanges(css);
 	css = css.replace(
 		urlRegex,
 		(
 			match,
 			doubleQuotedUrl: string | undefined,
 			singleQuotedUrl: string | undefined,
-			unquotedUrl: string | undefined
+			unquotedUrl: string | undefined,
+			offset: number
 		) => {
+			if (inRanges(commentRanges, offset)) return match;
 			const raw = doubleQuotedUrl ?? singleQuotedUrl ?? unquotedUrl;
 			const url = decodeCssEscapes(raw);
 
@@ -191,37 +418,47 @@ function handleCss(
 			return `url(${quote}${encodeCssString(encodedUrl, quote)}${quote})`;
 		}
 	);
-	css = css.replace(Atruleregex, (match, importStatement: string) => {
-		const rewritten = importStatement.replace(
-			/^(url\(['"]?|['"]|)(.+?)(['"]|['"]?\)|)$/gm,
-			(match: string, firstQuote: string, url: string, endQuote: string) => {
-				if (firstQuote.startsWith("url")) {
-					return match;
+	const importRanges = nonCodeRanges(css);
+	css = css.replace(
+		Atruleregex,
+		(
+			match,
+			importStatement: string,
+			_terminator: string,
+			offset: number
+		) => {
+			if (inRanges(importRanges, offset)) return match;
+			const rewritten = importStatement.replace(
+				/^(url\(['"]?|['"]|)(.+?)(['"]|['"]?\)|)$/gim,
+				(match: string, firstQuote: string, url: string, endQuote: string) => {
+					if (String_startsWith(String_toLowerCase(firstQuote), "url")) {
+						return match;
+					}
+					const decoded = decodeCssEscapes(url);
+					const encodedUrl =
+						type === "rewrite"
+							? rewriteUrl(decoded.trim(), context, meta!)
+							: unrewriteUrl(decoded.trim(), context);
+
+					// unchanged when the source had no escapes, as before; escapes
+					// force escaping the result for the quote it goes back into
+					const value =
+						decoded === url
+							? encodedUrl
+							: encodeCssString(
+									encodedUrl,
+									firstQuote === "'" ? "'" : '"'
+								);
+
+					return `${firstQuote}${value}${endQuote}`;
 				}
-				const decoded = decodeCssEscapes(url);
-				const encodedUrl =
-					type === "rewrite"
-						? rewriteUrl(decoded.trim(), context, meta!)
-						: unrewriteUrl(decoded.trim(), context);
+			);
 
-				// unchanged when the source had no escapes, as before; escapes
-				// force escaping the result for the quote it goes back into
-				const value =
-					decoded === url
-						? encodedUrl
-						: encodeCssString(
-								encodedUrl,
-								firstQuote === "'" ? "'" : '"'
-							);
+			// a callback, not the string: a fragment is not percent-encoded, and
+			// `$` in it would be read as a replacement pattern
+			return match.replace(importStatement, () => rewritten);
+		}
+	);
 
-				return `${firstQuote}${value}${endQuote}`;
-			}
-		);
-
-		// a callback, not the string: a fragment is not percent-encoded, and
-		// `$` in it would be read as a replacement pattern
-		return match.replace(importStatement, () => rewritten);
-	});
-
-	return css;
+	return rewriteImageSetUrls(css, type, context, meta);
 }

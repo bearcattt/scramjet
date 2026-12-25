@@ -9,6 +9,7 @@ import {
 	Object_getOwnPropertyDescriptor,
 	_WeakMap,
 	_Map,
+	_Set,
 	_WeakSet,
 	Object_create,
 	Function_hasInstance,
@@ -183,6 +184,9 @@ export class SingletonBox {
 	eventhandlers: _WeakMap<object, (...args: any) => any> = new _WeakMap();
 
 	unproxy: _WeakMap<object, any> = new _WeakMap();
+
+	/** Object URLs the page revoked, rejected at once while the native revoke is delayed. */
+	revokedObjectUrls: _Set<string> = new _Set();
 
 	socketmap: _WeakMap<WebSocket, FakeWebSocketState> = new _WeakMap();
 	socketstreammap: _WeakMap<WebSocketStream, FakeWebSocketStreamState> =

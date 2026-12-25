@@ -21,6 +21,7 @@ export default function (client: ScramjetClient) {
 			// page's blob URLs is ignored
 			let real = url;
 			if (String_startsWith(url, "blob:")) {
+				client.box.revokedObjectUrls.add(url);
 				try {
 					real = unrewriteBlob(url, client.context, client.meta);
 				} catch {

@@ -409,6 +409,15 @@ export default function (client: ScramjetClient, self: Self) {
 			// receiver check still sees what the page called it on
 			const nativeThis = new client.native.window(this);
 
+			// the native revoke is delayed so already-started loads of a blob
+			// URL can finish; a fetch made after revoke must fail immediately
+			if (
+				typeof input === "string" &&
+				client.box.revokedObjectUrls.has(input)
+			) {
+				throw client.errors.typeError({ detail: "Failed to fetch" });
+			}
+
 			let request: RequestInfo;
 			if (typeof input === "string") {
 				request = client.rewriteUrl(input, rewriteUrlOptionsForFetch(init));

@@ -1,10 +1,6 @@
 import { ScramjetClient } from "@client/index";
-import {
-	String,
-	String_endsWith,
-	String_startsWith,
-	drain,
-} from "@/shared/snapshot";
+import { isOwnScript } from "@client/nativeerror";
+import { String, String_startsWith } from "@/shared/snapshot";
 import { Arguments, Returns, Type } from "@client/webidl";
 
 export default function (client: ScramjetClient) {
@@ -40,13 +36,13 @@ export default function (client: ScramjetClient) {
 			return false;
 		}
 
-		const name = visibleName(nativeName(entry));
+		const raw = nativeName(entry);
+		const name = visibleName(raw);
 		const masked = client.config.maskedfiles;
-		for (const file of drain(masked)) {
-			if (String_endsWith(name, file)) return true;
-		}
 
-		return false;
+		// isOwnScript also knows the exact URL of the bundle that is running,
+		// without having to mask every page script that shares its filename
+		return isOwnScript(raw, masked) || isOwnScript(name, masked);
 	};
 
 	const visible = (entries: PerformanceEntry[]): PerformanceEntry[] => {

@@ -2,13 +2,33 @@
  * this is vibe slop for parsing the content of a meta refresh element, which is a bit of a mess
  * @see https://html.spec.whatwg.org/multipage/semantics.html#the-meta-element:the-declarative-refresh-syntax
  */
-import { Number_parseInt } from "./snapshot";
+import { Number_parseInt, String_slice, String_trim } from "./snapshot";
 export type ParsedDeclarativeRefresh = {
 	time: number;
 	urlStart: number;
 	urlEnd: number;
 	url: string | null;
 };
+
+/**
+ * Replace the URL part of a declarative refresh value (meta refresh content or
+ * the HTTP Refresh header), leaving the delay and formatting as written.
+ */
+export function replaceRefreshUrl(
+	input: string,
+	rewrite: (url: string) => string
+): string {
+	const refresh = parseDeclarativeRefresh(input);
+	if (!refresh || refresh.url === null || refresh.url.length === 0) {
+		return input;
+	}
+
+	return (
+		String_slice(input, 0, refresh.urlStart) +
+		rewrite(String_trim(refresh.url)) +
+		String_slice(input, refresh.urlEnd)
+	);
+}
 
 function isAsciiWhitespace(codePoint: number): boolean {
 	return (

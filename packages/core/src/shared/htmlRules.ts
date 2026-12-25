@@ -10,7 +10,7 @@ import {
 	URLMeta,
 } from "@rewriters/url";
 import { ScramjetContext } from "@/shared";
-import { parseDeclarativeRefresh } from "./refresh";
+import { replaceRefreshUrl } from "./refresh";
 import {
 	_URL,
 	String_charCodeAt,
@@ -38,7 +38,34 @@ const svgUrlReferences = [
 	"radialGradient",
 	"pattern",
 	"filter",
+	"cursor",
+	"font-face-uri",
+	"color-profile",
 ];
+
+/** Rewrite each URL in an ASCII-whitespace-separated URL list attribute. */
+function rewriteUrlList(
+	value: string,
+	rewrite: (url: string) => string
+): string {
+	let out = "";
+	let start = -1;
+	for (let i = 0; i <= value.length; i++) {
+		const c = i < value.length ? String_charCodeAt(value, i) : 0x20;
+		const isWhitespace =
+			c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d;
+		if (!isWhitespace) {
+			if (start === -1) start = i;
+			continue;
+		}
+		if (start === -1) continue;
+		if (out) out += " ";
+		out += rewrite(String_substring(value, start, i));
+		start = -1;
+	}
+
+	return out;
+}
 
 /** Whether `rel`, an ordered set of ASCII-whitespace-separated tokens, holds `token`. */
 function hasRelToken(rel: string, token: string): boolean {
@@ -292,31 +319,13 @@ export const htmlRules: {
 	{
 		// `ping` is a space-separated list of URLs the browser POSTs to when
 		// the link is followed - each is a request of its own and has to go
-		// through the proxy too, or a click pings the real origin directly
-		fn: (value, context, meta) => {
-			let out = "";
-			let start = -1;
-			for (let i = 0; i <= value.length; i++) {
-				const c = i < value.length ? String_charCodeAt(value, i) : 0x20;
-				const isWhitespace =
-					c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d;
-				if (!isWhitespace) {
-					if (start === -1) start = i;
-					continue;
-				}
-				if (start === -1) continue;
-				if (out) out += " ";
-				out += rewriteUrl(
-					String_substring(value, start, i),
-					context,
-					meta
-				);
-				start = -1;
-			}
-
-			return out;
-		},
+		// through the proxy too, or a click pings the real origin directly.
+		// `attributionsrc` is the same kind of URL list, fetched by Chrome for
+		// Attribution Reporting.
+		fn: (value, context, meta) =>
+			rewriteUrlList(value, (url) => rewriteUrl(url, context, meta)),
 		ping: ["a", "area"],
+		attributionsrc: ["a", "area", "img", "script", "iframe"],
 	},
 	{
 		// https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh -
@@ -330,19 +339,10 @@ export const htmlRules: {
 			if (equiv === "content-security-policy") return null;
 			if (equiv !== "refresh") return value;
 
-			const refresh = parseDeclarativeRefresh(value);
-			if (!refresh || refresh.url === null || refresh.url.length === 0) {
-				return value;
-			}
-
-			return (
-				value.slice(0, refresh.urlStart) +
-				// the document navigating itself, so `#x` is a fragment
-				// navigation like any other
-				rewriteUrl(refresh.url.trim(), context, meta, {
-					navigateType: "location",
-				}) +
-				value.slice(refresh.urlEnd)
+			// the document navigating itself, so `#x` is a fragment
+			// navigation like any other
+			return replaceRefreshUrl(value, (url) =>
+				rewriteUrl(url, context, meta, { navigateType: "location" })
 			);
 		},
 		content: ["meta"],

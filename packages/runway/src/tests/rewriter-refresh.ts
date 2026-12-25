@@ -42,7 +42,46 @@ function refreshNavigationServerTest(props: { name: string; content: string }) {
 	});
 }
 
+function refreshHeaderNavigationServerTest(props: { name: string; header: string }) {
+	return serverTest({
+		name: props.name,
+		start: async (server, _port, { pass }) => {
+			server.on("request", (req, res) => {
+				if (req.url === "/") {
+					res.writeHead(200, {
+						"Content-Type": "text/html",
+						Refresh: props.header,
+					});
+					res.end("<!doctype html><html><body>ok</body></html>");
+					return;
+				}
+
+				if (req.url === "/next/page.html") {
+					res.writeHead(200, { "Content-Type": "text/html" });
+					res.end("<!doctype html><html><body>next</body></html>");
+					pass("Refresh header navigation reached origin server");
+					return;
+				}
+
+				if (req.url === "/favicon.ico") {
+					res.writeHead(204);
+					res.end();
+					return;
+				}
+
+				res.writeHead(404, { "Content-Type": "text/plain" });
+				res.end("Not found");
+			});
+		},
+		autoPass: false,
+	});
+}
+
 export default [
+	refreshHeaderNavigationServerTest({
+		name: "rewriter-refresh-header",
+		header: "5; url=/next/page.html",
+	}),
 	refreshNavigationServerTest({
 		name: "rewriter-refresh-lowercase-url-label",
 		content: "5; url=/next/page.html",

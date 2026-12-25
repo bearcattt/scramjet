@@ -17,16 +17,32 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 	// location cannot be Proxy()d
 	const fakeLocation: any = {};
 	Object_setPrototypeOf(fakeLocation, Location.prototype);
-	// like the native, no own enumerable properties at all
-	Object_defineProperty(fakeLocation, "constructor", {
-		value: Location,
-		writable: true,
-		enumerable: false,
-		configurable: true,
-	});
 
 	// for some reason it's on the object for Location and on the prototype for WorkerLocation??
 	const descriptorSource = iswindow ? self.location : Location.prototype;
+
+	// Location has an own ancestorOrigins getter (WorkerLocation does not).
+	// Keep it an own property like the native, but answer through the real
+	// Location so the native brand check passes.
+	const ancestorOriginsGetter = Object_getOwnPropertyDescriptor(
+		descriptorSource,
+		"ancestorOrigins"
+	)?.get;
+	if (ancestorOriginsGetter) {
+		const ancestorOriginsDescriptor = Object_getOwnPropertyDescriptor(
+			descriptorSource,
+			"ancestorOrigins"
+		)!;
+		Object_defineProperty(fakeLocation, "ancestorOrigins", {
+			get: new Proxy(ancestorOriginsGetter, {
+				apply(target, _that, args) {
+					return Reflect_apply(target, self.location, args);
+				},
+			}),
+			enumerable: ancestorOriginsDescriptor.enumerable ?? true,
+			configurable: ancestorOriginsDescriptor.configurable ?? false,
+		});
+	}
 	const urlprops = [
 		"protocol",
 		"hash",
