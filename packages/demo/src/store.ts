@@ -9,7 +9,21 @@ export const AVAILABLE_TRANSPORTS: ReadonlyArray<{
 	{ value: "libcurl", label: "Libcurl" },
 	{ value: "epoxy", label: "Epoxy" },
 ];
-const DEFAULT_WISP_URL = import.meta.env.VITE_WISP_URL;
+const CONFIGURED_WISP_URL = import.meta.env.VITE_WISP_URL;
+// The dev server bakes in localhost for local development; when the demo is
+// opened from another host, use that host for the Wisp connection too.
+const DEFAULT_WISP_URL = (() => {
+	if (
+		typeof location !== "undefined" &&
+		typeof CONFIGURED_WISP_URL === "string" &&
+		/^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(CONFIGURED_WISP_URL)
+	) {
+		const parsed = new URL(CONFIGURED_WISP_URL);
+		const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+		return `${scheme}//${location.hostname}:${parsed.port || 80}/`;
+	}
+	return CONFIGURED_WISP_URL;
+})();
 const DEFAULT_TRANSPORT: AvailableTransports = "libcurl";
 const DEFAULT_HOME_URL = "https://google.com";
 const DEFAULT_MAX_REQUESTS = 200;

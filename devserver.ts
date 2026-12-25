@@ -29,6 +29,7 @@ const packagejson = JSON.parse(await fs.readFile("./package.json", "utf-8"));
 const version = packagejson.version;
 
 const DEMO_PORT = process.env.DEMO_PORT || 4141;
+const DEMO_HOST = process.env.DEMO_HOST || "0.0.0.0";
 const WISP_PORT = process.env.WISP_PORT || 4142;
 
 if (process.env.VITE_WISP_URL) {
@@ -54,6 +55,7 @@ const server = await createServer({
 	configFile: "./packages/demo/vite.config.ts",
 	root: "./packages/demo",
 	server: {
+		host: DEMO_HOST,
 		port: Number(DEMO_PORT),
 		strictPort: true,
 	},
@@ -73,7 +75,7 @@ const lines = [
 	black()(`${highlight("SCRAMJET DEV SERVER")}`),
 	black()(
 		`${accent("demo")} ${connector} ${urlColor(
-			`http://localhost:${DEMO_PORT}/`
+			`http://${DEMO_HOST}:${DEMO_PORT}/`
 		)}`
 	),
 	black()(
