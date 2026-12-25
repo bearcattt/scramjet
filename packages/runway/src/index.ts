@@ -754,6 +754,17 @@ async function main() {
 	const args = process.argv.slice(2);
 	const testFilters: string[] = [];
 	let parallelArg: number | undefined;
+	let shard: { index: number; total: number } | undefined;
+	const parseShard = (value: string | undefined) => {
+		const match = value?.match(/^(\d+)\/(\d+)$/);
+		const index = Number(match?.[1]);
+		const total = Number(match?.[2]);
+		if (!match || total < 1 || index < 1 || index > total) {
+			console.error(`Invalid --shard value "${value}" (expected N/M)`);
+			process.exit(1);
+		}
+		return { index, total };
+	};
 	for (let i = 0; i < args.length; i += 1) {
 		const arg = args[i];
 		if (arg === "--parallel" || arg === "--parallelism" || arg === "-p") {
@@ -768,6 +779,15 @@ async function main() {
 			parallelArg = Number(arg.split("=")[1]);
 			continue;
 		}
+		if (arg === "--shard") {
+			shard = parseShard(args[i + 1]);
+			i += 1;
+			continue;
+		}
+		if (arg.startsWith("--shard=")) {
+			shard = parseShard(arg.slice("--shard=".length));
+			continue;
+		}
 		// several filters select every test matching any of them
 		testFilters.push(arg);
 	}
@@ -776,9 +796,14 @@ async function main() {
 
 	// Filter tests if a pattern is provided
 	const testFilter = testFilters.length ? testFilters.join('", "') : undefined;
-	const tests = testFilters.length
+	let tests = testFilters.length
 		? allTests.filter((t) => testFilters.some((f) => t.name.includes(f)))
 		: allTests;
+	if (shard) {
+		tests = tests.filter(
+			(_, index) => index % shard.total === shard.index - 1
+		);
+	}
 	const parallelism = Math.max(
 		1,
 		Number(process.env.RUNWAY_PARALLEL ?? parallelArg ?? 1)
@@ -795,6 +820,11 @@ async function main() {
 	console.log(
 		`�📋 Found ${tests.length} test(s)${testFilter ? ` (${allTests.length} total)` : ""}\n`
 	);
+	if (shard) {
+		console.log(
+			`🧩 Shard ${shard.index}/${shard.total}: ${tests.length} test(s)\n`
+		);
+	}
 	if (parallelism > 1) {
 		console.log(`🧵 Parallel workers: ${parallelism}\n`);
 	}
