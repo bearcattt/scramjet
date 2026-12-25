@@ -406,9 +406,10 @@ export default function (client: ScramjetClient, self: Self) {
 	/**
 	 * https://drafts.css-houdini.org/css-typed-om-1/#stylepropertymap - the
 	 * typed OM's write half. A string value is parsed as CSS exactly the way
-	 * `setProperty`'s is, so it gets the same rewrite; a `CSSStyleValue` was
-	 * already rewritten when `CSSStyleValue.parse` built it. The map an
-	 * element hands out writes that element's style attribute.
+	 * `setProperty`'s is, so it gets the same rewrite. `CSSStyleValue.parse`
+	 * keeps the page's URL space, so a value carrying a url() is rewritten to
+	 * a string before the native parses it; purely typed values stay typed.
+	 * The map an element hands out writes that element's style attribute.
 	 */
 	if ("StylePropertyMap" in self) {
 		// `(property, ...values)` as one array for `Reflect_apply`, since

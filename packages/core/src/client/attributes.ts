@@ -199,6 +199,7 @@ function mayBeMirrored(qualifiedName: string): boolean {
 		for (let i = 0; i < htmlRules.length; i++) {
 			const keys = Object_keys(htmlRules[i]);
 			for (let j = 0; j < keys.length; j++) {
+				if (keys[j] === "fn") continue;
 				const key = String_toLowerCase(keys[j]);
 				const colon = String_indexOf(key, ":");
 				names[colon === -1 ? key : String_slice(key, colon + 1)] = true;

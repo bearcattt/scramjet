@@ -189,7 +189,5 @@ export function createLocationProxy(client: ScramjetClient, self: GlobalThis) {
 			},
 		});
 
-	// TODO: ancestorOrigins
-
 	return fakeLocation;
 }

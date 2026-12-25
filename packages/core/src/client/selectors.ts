@@ -45,6 +45,8 @@ const MIRRORED_NAMES = [
 	"target",
 	"formtarget",
 	"content",
+	"ping",
+	"attributionsrc",
 ];
 
 function canHaveMirror(name: string): boolean {

@@ -80,7 +80,6 @@ class RemoteTransport implements ProxyTransport {
 	] {
 		const channel = new MessageChannel();
 		const port = channel.port1;
-		console.warn("connecting");
 		this.rpc
 			.call(
 				"connect",
