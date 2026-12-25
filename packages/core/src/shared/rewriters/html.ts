@@ -9,14 +9,18 @@ import {
 	Parser,
 	parseDocument,
 	render,
+	renderStartTag,
+	Text,
 } from "@/shared/htmlparser";
 import { type NullArray, nullArray } from "@/shared/htmlparser/safe";
+import { encodeXML } from "@/shared/htmlparser/serializer";
 import { URLMeta, frozenBaseUrl, rewriteUrl } from "@rewriters/url";
 import { rewriteCss, unrewriteCss } from "@rewriters/css";
 import { rewriteJs } from "@rewriters/js";
 import { rewriteImportMap } from "@rewriters/importmap";
 import { ScramjetContext } from "@/shared";
 import { htmlRules } from "@/shared/htmlRules";
+import { scanFragment } from "@rewriters/fragmentscan";
 import { base64Decode, bytesToBase64 } from "@/shared/util";
 import { Tap } from "@/Tap";
 import { RawHeaders } from "@mercuryworkshop/proxy-transports";
@@ -32,8 +36,14 @@ import {
 	String_startsWith,
 	String_toLowerCase,
 	String_trim,
+	String_charCodeAt,
+	String_indexOf,
+	String_substring,
+	Array_push,
+	Object_create,
 	_URL,
 	_WeakSet,
+	Math_max,
 } from "@/shared/snapshot";
 import { flagEnabled } from "..";
 import {
@@ -60,17 +70,20 @@ const mirrorName = (attr: string) => `scramjet-attr-${attr}`;
 
 // Initialized on first rewrite because htmlRules imports rewriteHtml from this
 // module. Keep rule order, but avoid enumerating every rule for every element.
-let ruleAttributeNames: string[][] | undefined;
-function getRuleAttributeNames(): string[][] {
+// Prototype-less, and filled with `Array_push`: this can be built after the
+// page has run, and an index setter it put on `Array.prototype` would see -
+// and could change - the lists every later rewrite reads.
+let ruleAttributeNames: NullArray<NullArray<string>> | undefined;
+function getRuleAttributeNames(): NullArray<NullArray<string>> {
 	if (ruleAttributeNames) return ruleAttributeNames;
-	const all: string[][] = [];
+	const all = nullArray<NullArray<string>>();
 	for (let i = 0; i < htmlRules.length; i++) {
 		const names = Object_keys(htmlRules[i]);
-		const attributes: string[] = [];
+		const attributes = nullArray<string>();
 		for (let j = 0; j < names.length; j++) {
-			if (names[j] !== "fn") attributes[attributes.length] = names[j];
+			if (names[j] !== "fn") Array_push(attributes, names[j]);
 		}
-		all[i] = attributes;
+		Array_push(all, attributes);
 	}
 	ruleAttributeNames = all;
 	return all;
@@ -216,6 +229,278 @@ export class IncrementalHtmlRewriter {
 
 		return rewritten;
 	}
+}
+
+/** Elements whose text the rewrite changes, and so has to see whole. */
+const REWRITTEN_TEXT = ["script", "style"];
+
+/**
+ * A document rewritten as it arrives, so the browser can parse, fetch and
+ * paint the start of a page while the rest is still on the wire.
+ *
+ * The output is the document's own source, byte for byte, with three kinds of
+ * change spliced in: a start tag the rewrite changed the attributes of is
+ * written out again; a script or style is held until it closes and its text
+ * replaced; and the inject scripts go in after `<head>`, or ahead of whatever
+ * comes first instead of it. Everything else - text, comments, the doctype,
+ * whitespace, tags the parser only implied - is left for the browser to
+ * parse as the page wrote it.
+ *
+ * Each element goes through the same {@link traverseParsedHtml} a whole
+ * document's do, one at a time, so a `<base>` is adopted where it appears and
+ * applies to what follows, as it does in the browser.
+ *
+ * Not for a context with HTML rewriter hooks, which are handed the whole
+ * parsed document: see {@link htmlRewriterHooked}.
+ */
+export class StreamingHtmlRewriter {
+	private readonly parser: Parser;
+	/** the source from `base` on that has not been written out yet */
+	private source = "";
+	private base = 0;
+	/** how far the source has been accounted for */
+	private cursor = 0;
+	/** how far the parser's events reach */
+	private covered = 0;
+	private out = "";
+	private injected = false;
+	private ending = false;
+	private tailComment: { start: number; data: string } | null = null;
+	private held: {
+		element: Element;
+		start: number;
+		end: number;
+		selfClosing: boolean;
+		/**
+		 * In SVG or MathML a script or style isn't raw text: its text is
+		 * gathered decoded, as the tree has it, and written back escaped.
+		 */
+		text: string | null;
+	} | null = null;
+
+	constructor(
+		private readonly context: ScramjetContext,
+		private readonly meta: URLMeta,
+		private readonly htmlcontext: HtmlContext
+	) {
+		this.parser = new Parser(this, {
+			scriptingEnabled: htmlcontext.scriptingEnabled,
+		});
+	}
+
+	write(chunk: string): string {
+		this.source += chunk;
+		this.parser.write(chunk);
+
+		return this.flush();
+	}
+
+	end(): string {
+		// what is left after the last token the parser finished is a tag or
+		// comment the end cut off. A tag the browser drops: the scripts go
+		// ahead of it, where it won't take them into it. A comment it keeps,
+		// as the end leaves it: it is closed here, with the same data, and
+		// the scripts go after it
+		const finished = this.covered;
+		this.ending = true;
+		this.parser.end();
+		if (!this.injected && !this.held) {
+			const tail = this.tailComment;
+			if (tail !== null) {
+				this.copyTo(tail.start);
+				this.out += "<!--" + tail.data + "-->";
+				this.cursor = this.base + this.source.length;
+			} else {
+				this.copyTo(finished);
+			}
+			this.inject();
+		}
+		this.covered = this.base + this.source.length;
+		if (!this.held) this.copyTo(this.covered);
+		this.inject();
+
+		return this.flush();
+	}
+
+	private slice(from: number, to: number) {
+		return String_slice(this.source, from - this.base, to - this.base);
+	}
+
+	/** write out the source up to `to` unchanged */
+	private copyTo(to: number) {
+		if (to > this.cursor) {
+			this.out += this.slice(this.cursor, to);
+			this.cursor = to;
+		}
+	}
+
+	private flush(): string {
+		if (!this.held) this.copyTo(this.covered);
+		// drop what has been written out
+		this.source = String_slice(this.source, this.cursor - this.base);
+		this.base = this.cursor;
+		const out = this.out;
+		this.out = "";
+
+		return out;
+	}
+
+	private inject() {
+		if (this.injected) return;
+		this.injected = true;
+		if (!this.htmlcontext.loadScripts) return;
+		const script = (src: string) =>
+			new Element("script", { src, "scramjet-injected": "true" });
+		const scripts = this.context.interface.getInjectScripts(
+			this.meta,
+			// nothing reads the root; there is none yet to give
+			null as unknown as Document,
+			this.htmlcontext,
+			script
+		);
+		for (let i = 0; i < scripts.length; i++) this.out += render(scripts[i]);
+	}
+
+	// parser events
+
+	onopentag(name: string, attribs: Record<string, string>, implied: boolean) {
+		// an implied tag has no source; the browser implies it too
+		if (implied) return;
+		// a script or style in SVG is a container: one with an element in it
+		// keeps its text as it was, and its start tag is rewritten now
+		if (this.held) this.release();
+		const start = this.parser.startIndex;
+		const end = this.parser.endIndex + 1;
+		const selfClosing = this.parser.selfClosing;
+
+		// the scripts go first in the head, or ahead of anything that would
+		// open one - never ahead of the doctype, which would make the
+		// document quirky
+		const intoHead = !this.injected && name === "head";
+		if (!this.injected && name !== "html" && !intoHead) {
+			this.copyTo(start);
+			this.inject();
+		}
+
+		const element = new Element(name, attribs);
+		if (Array_indexOf(REWRITTEN_TEXT, name) !== -1) {
+			this.copyTo(start);
+			this.held = {
+				element,
+				start,
+				end,
+				selfClosing,
+				text: this.parser.isInForeignContext() ? "" : null,
+			};
+			return;
+		}
+
+		const before = attributeList(element);
+		traverseParsedHtml(element, this.context, this.meta);
+		if (attributeList(element) !== before) {
+			this.copyTo(start);
+			this.out += renderStartTag(element, selfClosing);
+			this.cursor = end;
+		}
+		if (intoHead) {
+			this.copyTo(end);
+			this.inject();
+		}
+		this.covered = end;
+	}
+
+	onclosetag(name: string, implied: boolean) {
+		const held = this.held;
+		if (held && held.element.name === name) {
+			this.held = null;
+			// the end tag, or what implied it, starts where the text stopped;
+			// a self-closed one has none
+			this.writeHeld(
+				held,
+				held.selfClosing ? held.end : Math_max(this.parser.startIndex, held.end)
+			);
+		}
+		// an end tag is done at its `>`: onclosetagend
+	}
+
+	onclosetagend() {
+		this.covered = this.parser.endIndex + 1;
+	}
+
+	/**
+	 * An element or comment in a script or style, in SVG or MathML: the text
+	 * before it goes out rewritten now, as a tree's first text child was, and the rest
+	 * as it came.
+	 */
+	private release() {
+		const held = this.held!;
+		this.held = null;
+		this.writeHeld(held, Math_max(this.parser.startIndex, held.end));
+	}
+
+	/** a held script or style's start tag and its text up to `textEnd`, rewritten */
+	private writeHeld(held: NonNullable<typeof this.held>, textEnd: number) {
+		const text = held.text !== null ? held.text : this.slice(held.end, textEnd);
+		const element = new Element(
+			held.element.name,
+			held.element.attribs,
+			text ? [new Text(text)] : []
+		);
+		traverseParsedHtml(element, this.context, this.meta);
+		const child = element.children[0];
+		const data = child && "data" in child ? child.data : "";
+		this.out +=
+			renderStartTag(element, held.selfClosing) +
+			(held.text !== null ? encodeXML(data) : data);
+		this.cursor = textEnd;
+	}
+
+	ontext(data: string) {
+		if (this.held && this.held.text !== null) this.held.text += data;
+		if (!this.held && !this.injected && !isParserWhitespace(data)) {
+			this.copyTo(this.parser.startIndex);
+			this.inject();
+		}
+		this.covered = this.parser.endIndex + 1;
+	}
+
+	oncomment(data: string) {
+		if (this.held) this.release();
+		if (this.ending && !this.injected) {
+			this.tailComment = { start: this.parser.startIndex, data };
+		}
+		this.covered = this.parser.endIndex + 1;
+	}
+
+	onprocessinginstruction() {
+		this.covered = this.parser.endIndex + 1;
+	}
+
+	oncdataend() {
+		this.covered = this.parser.endIndex + 1;
+	}
+}
+
+/** an element's attributes, as something to compare */
+function attributeList(element: Element) {
+	const keys = Object_keys(element.attribs);
+	let list = "";
+	for (let i = 0; i < keys.length; i++)
+		list += keys[i] + "\0" + element.attribs[keys[i]] + "\0";
+
+	return list;
+}
+
+/**
+ * Whether HTML rewriter hooks are tapped. They are handed the parsed
+ * document and the markup it came from, so a context with any gets the
+ * whole-document rewrite.
+ */
+export function htmlRewriterHooked(context: ScramjetContext): boolean {
+	const hooks = context.hooks?.rewriter.html as any;
+	const tapped = (hook: any) => hook?.tap.callbacks[hook.key]?.length > 0;
+
+	return !!hooks && (tapped(hooks.pre) || tapped(hooks.post));
 }
 
 /** ASCII whitespace, which the parser skips ahead of the doctype. */
@@ -391,6 +676,50 @@ function rewriteHtmlInner(
 	return render(root, htmlcontext.xmlMode);
 }
 
+// every attribute name some rule or event handler rewrites, lowercased, by
+// name; and the longest. Prototype-less, so a name is only ever a key
+let triggerNames: Record<string, true> | undefined;
+let triggerNameMax = 0;
+
+/**
+ * Whether a fragment could hold anything {@link rewriteHtml} changes: an
+ * attribute some rule or event handler rewrites, or a script or style.
+ *
+ * Read off the raw markup, not a parse of it. Tag and attribute names cannot be
+ * escaped, so an attribute the browser's parser would find is spelled out in
+ * the source, after whitespace, a `/` or a closing quote, and before
+ * whitespace, `/`, `>`, `=` or the end. Anything that looks like one counts;
+ * finding none means the browser can be handed the page's own string.
+ *
+ * Scanned by hand rather than with a RegExp: a successful match sets the
+ * legacy `RegExp.input`/`$1`/`lastMatch`, which the page can read.
+ *
+ * Only for a fragment parsed whole - a `document.write` split mid-tag hides
+ * the name from any one chunk - and only with no HTML rewriter hooks, which
+ * see every rewrite.
+ */
+export function fragmentNeedsRewrite(
+	html: string,
+	context: ScramjetContext
+): boolean {
+	if (htmlRewriterHooked(context)) return true;
+
+	if (!triggerNames) {
+		const names: Record<string, true> = Object_create(null);
+		const add = (name: string) => {
+			names[String_toLowerCase(name)] = true;
+			if (name.length > triggerNameMax) triggerNameMax = name.length;
+		};
+		const rules = getRuleAttributeNames();
+		for (let i = 0; i < rules.length; i++)
+			for (let j = 0; j < rules[i].length; j++) add(rules[i][j]);
+		for (let i = 0; i < eventAttributes.length; i++) add(eventAttributes[i]);
+		triggerNames = names;
+	}
+
+	return scanFragment(html, triggerNames, triggerNameMax);
+}
+
 export function rewriteHtml(
 	html: string,
 	context: ScramjetContext,
@@ -413,12 +742,28 @@ export function rewriteHtml(
  * markup comes back with the rewritten stylesheet still in it, which is a
  * difference the page can see in `innerHTML`. Every client call passes one.
  */
+// everything unrewriteHtml undoes: an attribute scramjet added, or a style
+// element's text
+// (looked for in a lowercased copy, not with a RegExp: a match would leave the
+// rewritten serialization in the page's `RegExp.input`)
+function mayNeedUnrewrite(html: string): boolean {
+	const lower = String_toLowerCase(html);
+	return (
+		String_indexOf(lower, "scramjet-") !== -1 ||
+		String_indexOf(lower, "<style") !== -1
+	);
+}
+
 export function unrewriteHtml(
 	html: string,
 	foreignContext?: ForeignContext,
 	context?: ScramjetContext,
 	xmlMode?: boolean
 ) {
+	// none of it there: the serialization is the page's already, and the
+	// browser's own is a closer one than a reparse rendered back out
+	if (!mayNeedUnrewrite(html)) return html;
+
 	const root = parseDocument(html, {
 		startingForeignContext: foreignContext,
 		xmlMode,

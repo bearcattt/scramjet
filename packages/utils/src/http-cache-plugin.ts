@@ -20,7 +20,7 @@
 // Implementation aims for RFC 9111 (HTTP caching) compliance for a
 // PRIVATE cache (browser-local, single-user):
 //
-//   - Only GET / HEAD are cached.
+//   - Only GET responses are stored; they answer GET and HEAD.
 //   - Cacheable status codes per RFC 9110 §15.1: 200 203 204 300 301 308
 //     404 405 410 414 501. Other statuses pass through. 206 is omitted
 //     because the Cache API spec (Service Workers §cache-put) rejects
@@ -43,9 +43,7 @@
 // `rewriteBody` runs, without going through `rewriteBody` again. That can
 // come later.
 
-import {
-  BareResponse
-} from "@mercuryworkshop/proxy-transports";
+import { BareResponse } from "@mercuryworkshop/proxy-transports";
 import {
 	type ScramjetFetchRequest,
 	type ScramjetHeaders,
@@ -174,7 +172,8 @@ function responseIsStorable(
 	headers: Headers,
 	method: string
 ): boolean {
-	if (!isCacheableMethod(method)) return false;
+	// Entries are keyed as GETs: a HEAD's would answer the next GET with no body.
+	if (method !== "GET") return false;
 	if (!DEFAULT_CACHEABLE_STATUSES.has(status)) return false;
 
 	const cc = parseCacheControl(headers.get("cache-control"));
@@ -232,35 +231,45 @@ function strippedHeadersFromStored(stored: Response): Headers {
 }
 
 /**
- * Turn an upstream BareResponse into a BareResponse that:
- *   - has the same headers/status/statusText
- *   - has its body replaced with a buffered ArrayBuffer (so the pipeline can
- *     read it again after we've consumed the original stream for the cache)
- * Returns the buffered bytes too so the caller can hand them off elsewhere.
+ * Hand one copy of a body to `store`, and return the other, for the page.
+ *
+ * If the page cancels its copy, the download stops and the store fails: an
+ * endless body would otherwise be read into the cache forever. The page's copy
+ * does not end until the store settles, so that a request made once a response
+ * has been read finds that response in the cache, not the one it replaced.
  */
-async function rebuildBareResponseWithBuffer(
-	bare: BareResponse
-): Promise<{ replacement: BareResponse; bodyBuffer: ArrayBuffer | null }> {
-	const status = bare.status;
-	const isNullBody = NULL_BODY_STATUSES.has(status);
+function splitBody(
+	body: ReadableStream<Uint8Array>,
+	store: (
+		body: ReadableStream<Uint8Array>,
+		cancelled: AbortSignal
+	) => Promise<void>
+): ReadableStream<Uint8Array> {
+	const [forPage, forCache] = body.tee();
+	const reader = forPage.getReader();
+	const cancel = new AbortController();
+	const { signal } = cancel;
+	const stored = store(
+		forCache.pipeThrough(new TransformStream(), { signal }),
+		signal
+	);
 
-	const buf = isNullBody ? null : await bare.arrayBuffer();
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const { done, value } = await reader.read();
+			if (done) {
+				await stored;
+				controller.close();
+			} else {
+				controller.enqueue(value);
+			}
+		},
+		cancel(reason) {
+			cancel.abort(reason);
 
-	// rebuilt from the raw header list, not through a native Headers: that
-	// round trip collapses repeated fields (all but the first Set-Cookie)
-	return {
-		replacement: BareResponse.fromTransferrableResponse(
-			{
-				// null-body statuses drop the body regardless
-				body: buf ?? new ArrayBuffer(0),
-				headers: bare.rawHeaders,
-				status,
-				statusText: bare.statusText,
-			},
-			bare.url
-		),
-		bodyBuffer: buf,
-	};
+			return reader.cancel(reason);
+		},
+	});
 }
 
 /**
@@ -268,7 +277,7 @@ async function rebuildBareResponseWithBuffer(
  * STORED_AT_HEADER so freshness can be computed on later lookups.
  */
 function buildStorableResponse(
-	body: ArrayBuffer | null,
+	body: ReadableStream<Uint8Array> | null,
 	status: number,
 	statusText: string,
 	rawHeaders: ReadonlyArray<readonly [string, string]>
@@ -391,7 +400,10 @@ export class HttpCachePlugin extends ManagedPlugin {
 			}
 
 			const isNullBody = NULL_BODY_STATUSES.has(stored.status);
-			const earlyBody = isNullBody ? null : await stored.arrayBuffer();
+			// the stored body as a stream, not read out first: a document is
+			// rewritten as it arrives, and a hit is no reason to make it wait
+			// for its last byte
+			const earlyBody = isNullBody ? null : stored.body;
 
 			const earlyResponse = BareResponse.fromNativeResponse(
 				new Response(earlyBody, {
@@ -427,32 +439,57 @@ export class HttpCachePlugin extends ManagedPlugin {
 			if (!responseIsStorable(props.response.status, headers, req.method))
 				return;
 
-			// Drain the stream once and rebuild the BareResponse around the
-			// buffered copy so the rest of doHandleFetch can still read it.
-			const { replacement, bodyBuffer } = await rebuildBareResponseWithBuffer(
-				props.response
-			);
-			props.response = replacement;
-
 			const cacheKey = buildCacheKeyRequest(
 				ctx.parsed.url.href,
 				req.initialHeaders
 			);
-			const toStore = buildStorableResponse(
-				bodyBuffer,
-				props.response.status,
-				props.response.statusText,
-				props.response.rawHeaders
-			);
 
-			try {
-				const cache = await this.openCache();
-				await cache.put(cacheKey, toStore);
-			} catch (err) {
-				// Cache.put can fail on opaque or oddly-headered responses;
-				// don't let a cache write failure break the actual fetch.
-				console.warn("[scramjet-http-cache] cache.put failed:", err);
+			const { status, statusText, rawHeaders } = props.response;
+			const store = async (
+				body: ReadableStream<Uint8Array> | null,
+				cancelled?: AbortSignal
+			) => {
+				try {
+					const cache = await this.openCache();
+					await cache.put(
+						cacheKey,
+						buildStorableResponse(body, status, statusText, rawHeaders)
+					);
+				} catch (err) {
+					// if nothing read it, the page's copy could not be cancelled
+					body?.cancel(err).catch(() => {});
+					// Cache.put can fail on opaque or oddly-headered responses;
+					// don't let a cache write failure break the actual fetch.
+					if (!cancelled?.aborted) {
+						console.warn("[scramjet-http-cache] cache.put failed:", err);
+					}
+				}
+			};
+
+			if (NULL_BODY_STATUSES.has(status) || !props.response.body) {
+				await store(null);
+				return;
 			}
+
+			// One copy of the body goes on to the page as it arrives, the
+			// other into the cache. Draining it first held the page's copy
+			// back until the whole body had downloaded, which for a document
+			// is its first byte arriving after its last.
+			const original = props.response;
+			const replacement = BareResponse.fromNativeResponse(
+				new Response(splitBody(original.body, store), {
+					status,
+					statusText,
+					headers,
+				})
+			);
+			// rebuilt from the raw header list, not through a native Headers:
+			// that round trip collapses repeated fields (all but the first
+			// Set-Cookie)
+			replacement.rawHeaders = rawHeaders;
+			replacement.url = original.url;
+			replacement.redirected = original.redirected;
+			props.response = replacement;
 		});
 	}
 
