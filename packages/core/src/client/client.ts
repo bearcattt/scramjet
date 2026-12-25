@@ -902,11 +902,25 @@ export class ScramjetClient {
 
 	/**
 	 * https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url -
-	 * the first base element with an href, in tree order, that sets
-	 * `document`'s base URL.
+	 * the first HTML base element with an href, in tree order, that sets
+	 * `document`'s base URL. A `<base>` in SVG/MathML is not a base element,
+	 * and querySelector also skips template contents.
 	 */
 	baseElement(document: Document): Element | null {
-		return new this.native.Document(document).querySelector("base[href]");
+		const bases = new this.native.Document(document).querySelectorAll(
+			"base[href]"
+		);
+		for (let i = 0; i < bases.length; i++) {
+			const base = bases[i];
+			if (
+				new this.native.Element(base).namespaceURI ===
+				"http://www.w3.org/1999/xhtml"
+			) {
+				return base;
+			}
+		}
+
+		return null;
 	}
 
 	/**

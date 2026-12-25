@@ -169,13 +169,17 @@ export default function (client: ScramjetClient, self: Self) {
 			@Arguments("USVString", "USVString")
 			@Returns("CSSStyleValue")
 			static parse(property: string, cssText: string): CSSStyleValue {
-				return super.parse(property, cssText ? rewrite(cssText) : cssText);
+				// Keep the parsed value in the page's URL space.
+				// CSSStyleDeclaration.setProperty rewrites it on the way in, so
+				// parse().toString() reads like Chrome while setting it still
+				// loads through the proxy.
+				return super.parse(property, cssText);
 			}
 
 			@Arguments("USVString", "USVString")
 			@Returns("sequence<CSSStyleValue>")
 			static parseAll(property: string, cssText: string): CSSStyleValue[] {
-				return super.parseAll(property, cssText ? rewrite(cssText) : cssText);
+				return super.parseAll(property, cssText);
 			}
 		});
 	}
@@ -423,8 +427,15 @@ export default function (client: ScramjetClient, self: Self) {
 			const out: (CSSStyleValue | string)[] = [property];
 			for (let i = 0; i < values.length; i++) {
 				const value = values[i];
-				out[i + 1] =
-					typeof value === "string" && value ? rewrite(value) : value;
+				if (typeof value === "string") {
+					out[i + 1] = value ? rewrite(value) : value;
+					continue;
+				}
+				// CSSStyleValue.parse keeps the page's URL space; a value that
+				// carries a url() is rewritten to a string just before the
+				// native parses it. Other typed values stay typed.
+				const text = value === null || value === undefined ? "" : String(value);
+				out[i + 1] = cssMayHoldUrl(text) ? rewrite(text) : value;
 			}
 
 			return out;

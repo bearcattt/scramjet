@@ -446,6 +446,22 @@ export default function (client: ScramjetClient, self: Self) {
 		static konstructor(input: RequestInfo, requestInit?: RequestInit) {
 			const init = readRequestInit(requestInit, { construct: "Request" });
 			if (typeof input === "string") {
+				// https://fetch.spec.whatwg.org/#dom-request Request constructor
+				// step 3: a URL with credentials is rejected before a Request is
+				// built. The proxy URL we would otherwise build has none (the
+				// credentials live in the encoded target), so check the site URL.
+				let site: _URL | null = null;
+				try {
+					site = new _URL(input, client.url.href);
+				} catch {
+					// invalid URL: the native constructor reports it below
+				}
+				if (site && (site.username !== "" || site.password !== "")) {
+					throw client.errors.typeError({
+						construct: "Request",
+						detail: `Request cannot be constructed from a URL that includes credentials: ${site.href}`,
+					});
+				}
 				input = client.rewriteUrl(input, rewriteUrlOptionsForFetch(init));
 			}
 

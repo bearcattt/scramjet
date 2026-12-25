@@ -265,6 +265,7 @@ export class StreamingHtmlRewriter {
 	private out = "";
 	private injected = false;
 	private ending = false;
+	private templateDepth = 0;
 	private tailComment: { start: number; data: string } | null = null;
 	private held: {
 		element: Element;
@@ -383,6 +384,7 @@ export class StreamingHtmlRewriter {
 		}
 
 		const element = new Element(name, attribs);
+		element.namespace = this.parser.elementNamespace;
 		if (Array_indexOf(REWRITTEN_TEXT, name) !== -1) {
 			this.copyTo(start);
 			this.held = {
@@ -396,7 +398,15 @@ export class StreamingHtmlRewriter {
 		}
 
 		const before = attributeList(element);
-		traverseParsedHtml(element, this.context, this.meta);
+		traverseParsedHtml(
+			element,
+			this.context,
+			this.meta,
+			this.templateDepth > 0
+		);
+		if (element.namespace === undefined || element.namespace === "html") {
+			if (name === "template") this.templateDepth++;
+		}
 		if (attributeList(element) !== before) {
 			this.copyTo(start);
 			this.out += renderStartTag(element, selfClosing);
@@ -410,6 +420,9 @@ export class StreamingHtmlRewriter {
 	}
 
 	onclosetag(name: string, implied: boolean) {
+		if (name === "template" && this.templateDepth > 0) {
+			this.templateDepth--;
+		}
 		const held = this.held;
 		if (held && held.element.name === name) {
 			this.held = null;
@@ -869,10 +882,11 @@ function adoptBaseElement(href: string, meta: URLMeta) {
 function traverseParsedHtml(
 	node: AnyNode,
 	context: ScramjetContext,
-	meta: URLMeta
+	meta: URLMeta,
+	inTemplate = false
 ): AnyNode {
 	if (node.type !== ElementType.Tag) {
-		if ("children" in node) traverseChildren(node, context, meta);
+		if ("children" in node) traverseChildren(node, context, meta, inTemplate);
 
 		return node;
 	}
@@ -880,7 +894,12 @@ function traverseParsedHtml(
 	const { attribs } = node;
 	const ruleAttributeNames = getRuleAttributeNames();
 
-	if (node.name === "base" && attribs.href !== undefined) {
+	if (
+		!inTemplate &&
+		node.name === "base" &&
+		attribs.href !== undefined &&
+		(node.namespace === undefined || node.namespace === "html")
+	) {
 		adoptBaseElement(attribs.href, meta);
 	}
 
@@ -992,7 +1011,12 @@ function traverseParsedHtml(
 		}
 	}
 
-	traverseChildren(node, context, meta);
+	traverseChildren(
+		node,
+		context,
+		meta,
+		inTemplate || node.name === "template"
+	);
 
 	return node;
 }
@@ -1000,11 +1024,17 @@ function traverseParsedHtml(
 function traverseChildren(
 	node: Document | Element | CDATA,
 	context: ScramjetContext,
-	meta: URLMeta
+	meta: URLMeta,
+	inTemplate = false
 ) {
 	for (let index = 0; index < node.children.length; index++) {
 		const child = node.children[index];
-		const rewritten = traverseParsedHtml(child, context, meta);
+		const rewritten = traverseParsedHtml(
+			child,
+			context,
+			meta,
+			inTemplate
+		);
 		if (rewritten !== child) node.replaceChild(index, rewritten as ChildNode);
 	}
 }
