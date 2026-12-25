@@ -72,6 +72,8 @@ export interface ScramjetFetchParsed {
 	fetchCredentialsInclude?: boolean;
 	// was the request made with credentials=omit?
 	fetchCredentialsOmit?: boolean;
+	// was the request made with credentials=same-origin?
+	fetchCredentialsSameOrigin?: boolean;
 
 	// tracks RequestInit.mode if set
 	fetchMode?: RequestMode;

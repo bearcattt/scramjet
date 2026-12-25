@@ -195,6 +195,8 @@ export async function doHandleFetch(
 		if (parsed.isModule) location.searchParams.set(QP.isModule, "module");
 		if (parsed.fetchCredentialsOmit)
 			location.searchParams.set(QP.credentials, "omit");
+		if (parsed.fetchCredentialsSameOrigin)
+			location.searchParams.set(QP.credentials, "same-origin");
 		// a frame is still a frame after its redirect
 		if (parsed.isIframe) location.searchParams.set(QP.isIframe, "1");
 
@@ -352,6 +354,10 @@ async function handleCookies(
 ) {
 	// credentials: omit ignores Set-Cookie as well as not sending any
 	if (parsed.fetchCredentialsOmit) return;
+	if (parsed.fetchCredentialsSameOrigin) {
+		const initiator = resolveFetchInitiatorUrl(request, parsed, handler);
+		if (initiator && parsed.url.origin !== initiator.origin) return;
+	}
 
 	const cookies = [];
 

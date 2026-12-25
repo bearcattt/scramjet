@@ -321,7 +321,7 @@ jobs:
           tag: latest
           commit: main
           body: "${{ github.event.head_commit.url }} ${{ github.event.head_commit.message }}"
-          artifacts: "mercuryworkshop-scramjet-*.tgz,mercuryworkshop-scramjet-controller-*.tgz,mercuryworkshop-scramjet-utils-*.tgz"
+          artifacts: "mercuryworkshop-scramjet-*.tgz"
           prerelease: true
 
       - name: Get artifacts (tagged package)

@@ -232,6 +232,7 @@ export function parseRequest(
 		// TODO: should really just be a boolean
 		fetchCredentialsInclude: params.credentials === "include",
 		fetchCredentialsOmit: params.credentials === "omit",
+		fetchCredentialsSameOrigin: params.credentials === "same-origin",
 		fetchMode,
 		destination,
 		isIframe: params.isIframe === "1",

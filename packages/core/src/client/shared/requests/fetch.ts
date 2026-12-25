@@ -35,14 +35,15 @@ import {
  */
 function rewriteUrlOptionsForFetch(init: Record<string, unknown>) {
 	return {
-		// `fetch()` and `new Request()` both default mode to "cors" per spec.
+		// `fetch()` and `new Request()` both default mode to "cors" and
+		// credentials to "same-origin" per spec.
 		mode: (init.mode as string | undefined) ?? "cors",
 		credentials:
 			init.credentials === "include"
 				? "include"
 				: init.credentials === "omit"
 					? "omit"
-					: undefined,
+					: "same-origin",
 	};
 }
 
@@ -316,7 +317,7 @@ export default function (client: ScramjetClient, self: Self) {
 					? "include"
 					: n.credentials === "omit"
 						? "omit"
-						: undefined,
+						: "same-origin",
 		});
 	};
 

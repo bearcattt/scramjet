@@ -409,13 +409,18 @@ export function rewriteRequestHeaders(
 	if (parsed.referrer) headers.set("Referer", parsed.referrer);
 
 	const sameSiteContext = computeSameSiteContext(request, parsed, initiator);
-	const cookies = parsed.fetchCredentialsOmit
-		? ""
-		: handler.context.cookieJar.getCookies(
+	const cookiesAllowed =
+		!parsed.fetchCredentialsOmit &&
+		(!parsed.fetchCredentialsSameOrigin ||
+			!initiator ||
+			parsed.url.origin === initiator.origin);
+	const cookies = cookiesAllowed
+		? handler.context.cookieJar.getCookies(
 				parsed.url,
 				false,
 				sameSiteContext
-			);
+			)
+		: "";
 
 	// the browser's Cookie header was addressed to the proxy origin, not the
 	// target; drop it even when the jar has nothing, or the proxy app's own
