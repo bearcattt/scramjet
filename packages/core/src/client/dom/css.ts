@@ -8,6 +8,7 @@ import {
 	Reflect_get,
 	Reflect_set,
 	Number_isInteger,
+	String,
 	_Map,
 	_Set,
 	_WeakMap,
@@ -429,8 +430,12 @@ export default function (client: ScramjetClient, self: Self) {
 				// CSSStyleValue.parse keeps the page's URL space; a value that
 				// carries a url() is rewritten to a string just before the
 				// native parses it. Other typed values stay typed.
-				const text = value === null || value === undefined ? "" : String(value);
-				out[i + 1] = cssMayHoldUrl(text) ? rewrite(text) : value;
+				if (value && client.box.instanceof(value, "CSSStyleValue")) {
+					const text = String(value);
+					out[i + 1] = cssMayHoldUrl(text) ? rewrite(text) : value;
+				} else {
+					out[i + 1] = value;
+				}
 			}
 
 			return out;

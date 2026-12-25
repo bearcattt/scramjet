@@ -118,7 +118,11 @@ export function setupAlwaysLastBubble(
 						if (typeof cb === "function") {
 							Reflect.apply(cb, this, args);
 						} else {
-							Reflect.apply(cb.handleEvent, cb, args);
+							// WebIDL: a non-callable handleEvent is ignored, not reported
+							const handleEvent = cb.handleEvent;
+							if (typeof handleEvent === "function") {
+								Reflect.apply(handleEvent, cb, args);
+							}
 						}
 					} finally {
 						currentlyExecutingDesc = previous;

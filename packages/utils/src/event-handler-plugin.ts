@@ -20,10 +20,15 @@ export type EventHandlerPluginOptions = {
 export class EventHandlerPlugin extends ManagedPlugin {
 	private addAlwaysLastEventListeners: Map<Window, AddAlwaysLastEventListener> =
 		new Map();
-	private eventsToCapture: string[] = [];
+	private eventsToCapture: string[];
 
 	constructor(private options: EventHandlerPluginOptions = {}) {
 		super("event-handler", []);
+		this.eventsToCapture = (options.events ?? [
+			"click",
+			"auxclick",
+			"contextmenu",
+		]).slice();
 	}
 
 	install(frame: Frame): void {

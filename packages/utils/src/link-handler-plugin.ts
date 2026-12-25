@@ -25,7 +25,11 @@ export class LinkHandlerPlugin extends ManagedPlugin {
 				const eventHandler = frame.plugins.find(
 					(p): p is EventHandlerPlugin => p.name === "event-handler"
 				)!;
+				const attached = new WeakSet<HTMLAnchorElement>();
 				const attachAnchorListeners = (node: HTMLAnchorElement) => {
+					if (attached.has(node)) return;
+					attached.add(node);
+
 					const openInNewTab = () => {
 						this.onNewTab(node.href);
 					};
@@ -50,7 +54,7 @@ export class LinkHandlerPlugin extends ManagedPlugin {
 				const attachTree = (added: Node) => {
 					const element = added as Element;
 					if (element.nodeType !== 1) return;
-					if (element.tagName === "A") {
+					if (element.localName === "a") {
 						attachAnchorListeners(element as HTMLAnchorElement);
 					}
 					const nested = element.querySelectorAll?.("a");

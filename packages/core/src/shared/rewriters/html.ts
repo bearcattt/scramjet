@@ -36,9 +36,7 @@ import {
 	String_startsWith,
 	String_toLowerCase,
 	String_trim,
-	String_charCodeAt,
 	String_indexOf,
-	String_substring,
 	Array_push,
 	Object_create,
 	_URL,
@@ -419,7 +417,7 @@ export class StreamingHtmlRewriter {
 		this.covered = end;
 	}
 
-	onclosetag(name: string, implied: boolean) {
+	onclosetag(name: string, _implied: boolean) {
 		if (name === "template" && this.templateDepth > 0) {
 			this.templateDepth--;
 		}

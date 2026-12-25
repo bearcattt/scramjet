@@ -41,6 +41,11 @@ export class UrlWatcherPlugin extends ManagedPlugin {
 			context.window.addEventListener("hashchange", () => notify(), {
 				capture: true,
 			});
+			// back/forward across pushState entries changes the URL without a
+			// hashchange (or without either, for same-path traversal)
+			context.window.addEventListener("popstate", () => notify(), {
+				capture: true,
+			});
 		});
 	}
 }
